@@ -110,6 +110,10 @@ func someUsefulThings() {
 // (e.g. like the Username attribute) and methods (e.g. like the StoreFile method below).
 type User struct {
 	Username string
+	UserPWDhash string
+	UserPrK1 []byte
+	UserPrK2 []byte
+	UserPrK3 []byte
 
 	// You can add other attributes here if you want! But note that in order for attributes to
 	// be included when this struct is serialized to/from JSON, they must be capitalized.
@@ -123,7 +127,23 @@ type User struct {
 
 func InitUser(username string, password string) (userdataptr *User, err error) {
 	var userdata User
+	var PK1,PK2,PK3 PKEEncKey
+	var PR1,PR2,PR3 PKEDecKey
+	var SymKey []byte
+	
 	userdata.Username = username
+	PK1,PR1,_ = PKEKeyGen()
+	PK2,PR2,_ = PKEKeyGen()
+	PK3,PR3,_ = PKEKeyGen()
+	userdata.UserPWDhash = HashKDF(password,1)
+	SmK = HashKDF(password,2)
+	userlib.KeystoreSet(username+"1",PK1)
+	userlim.KeystoreSet(username+"2",PK2)
+	userlim.KeystoreSet(username+"3",PK3)
+	userdata.UserPrK1 = symEnc(SmK,RandomBytes(16),PR1)
+	userdata.UserPrK2 = symEnc(SmK,RandomBytes(16),PR2)
+	userdata.UserPrK3 = symEnc(SmK,RandomBytes(16),PR3)
+	
 	return &userdata, nil
 }
 
