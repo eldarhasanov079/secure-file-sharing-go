@@ -109,11 +109,11 @@ func someUsefulThings() {
 // A Go struct is like a Python or Java class - it can have attributes
 // (e.g. like the Username attribute) and methods (e.g. like the StoreFile method below).
 type User struct {
-	Username string
+	Username    string
 	UserPWDhash []byte
-	UserPrK1 []byte
-	UserPrK2 []byte
-	UserPrK3 []byte
+	UserPrK1    []byte
+	UserPrK2    []byte
+	UserPrK3    []byte
 
 	// You can add other attributes here if you want! But note that in order for attributes to
 	// be included when this struct is serialized to/from JSON, they must be capitalized.
@@ -128,83 +128,87 @@ type User struct {
 func InitUser(username string, password string) (userdataptr *User, err error) {
 	var userdata User
 	userdataptr = &userdata
-	var PK1,PK2,PK3 userlib.PKEEncKey
-	var PR1,PR2,PR3 userlib.PKEDecKey
+	var PK1, PK2, PK3 userlib.PKEEncKey
+	var PR1, PR2, PR3 userlib.PKEDecKey
 	var SmK []byte
-	var user_uuid userlib.UUID 
+	var user_uuid userlib.UUID
 	var er error
-    er = errors.New("Username already exists")
-	
-	userdata.Username = username
-	_,k1 := userlib.KeystoreGet(username+"1")
-	_,k2 := userlib.KeystoreGet(username+"2")
-	_,k3 := userlib.KeystoreGet(username+"3")
+	var leng uint32
 
-	if k1 == true && k2 == true && k3 == true { 
+	er = errors.New("Username already exists")
+	userdata.Username = username
+
+	_, k1 := userlib.KeystoreGet(username + "1")
+	_, k2 := userlib.KeystoreGet(username + "2")
+	_, k3 := userlib.KeystoreGet(username + "3")
+
+	if k1 == true && k2 == true && k3 == true {
 		return nil, er
 	}
-	PK1,PR1,_ = userlib.PKEKeyGen()
-	PK2,PR2,_ = userlib.PKEKeyGen()
-	PK3,PR3,_ = userlib.PKEKeyGen()
-	userdata.UserPWDhash, _ = userlib.HashKDF([]byte(password),[]byte("odin"))
-	SmK, _ = userlib.HashKDF([]byte(password),[]byte("dva"))
-	userlib.KeystoreSet(username+"1",PK1)
-	userlib.KeystoreSet(username+"2",PK2)
-	userlib.KeystoreSet(username+"3",PK3)
+
+	PK1, PR1, _ = userlib.PKEKeyGen()
+	PK2, PR2, _ = userlib.PKEKeyGen()
+	PK3, PR3, _ = userlib.PKEKeyGen()
+
+	userdata.UserPWDhash = userlib.Argon2Key([]byte(password), []byte("odin"), leng)
+	SmK = userlib.Argon2Key([]byte(password), []byte("dva"), leng)
+	userlib.KeystoreSet(username+"1", PK1)
+	userlib.KeystoreSet(username+"2", PK2)
+	userlib.KeystoreSet(username+"3", PK3)
 
 	mashalKey1, _ := json.Marshal(PR1)
 	mashalKey2, _ := json.Marshal(PR2)
 	mashalKey3, _ := json.Marshal(PR3)
 
-	userdata.UserPrK1 = userlib.SymEnc(SmK,userlib.RandomBytes(16),mashalKey1)
-	userdata.UserPrK2 = userlib.SymEnc(SmK,userlib.RandomBytes(16),mashalKey2)
-	userdata.UserPrK3 = userlib.SymEnc(SmK,userlib.RandomBytes(16),mashalKey3)
+	userdata.UserPrK1 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey1)
+	userdata.UserPrK2 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey2)
+	userdata.UserPrK3 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey3)
 
 	hmacval, _ := userlib.HMACEval(mashalKey2, []byte(username))
 	user_uuid, _ = uuid.FromBytes(hmacval)
 
 	userstruct, _ := json.Marshal(userdata)
 	userlib.DatastoreSet(user_uuid, userstruct)
-	 
+
 	return &userdata, nil
 }
 
 func GetUser(username string, password string) (userdataptr *User, err error) {
 	var userdata User
 	userdataptr = &userdata
-	var er1,er2 error
+	var er1, er2 error
 	var PK2 userlib.PKEEncKey
-	
+
 	var unmarshalledUser []byte
 
-    er1 = errors.New("Username invalid")
+	er1 = errors.New("Username invalid")
 	er2 = errors.New("Password invalid")
-	
- 	_,k1 := userlib.KeystoreGet(username+"1")
-	PK2,k2 := userlib.KeystoreGet(username+"2")
-	_,k3 := userlib.KeystoreGet(username+"3")
-	
-	if k1 == false && k2 == false && k3 == false { 
+
+	_, k1 := userlib.KeystoreGet(username + "1")
+	PK2, k2 := userlib.KeystoreGet(username + "2")
+	_, k3 := userlib.KeystoreGet(username + "3")
+
+	if k1 == false && k2 == false && k3 == false {
 		return nil, er1
 	}
 
 	//userdata.Username = username
 
-
 	mashalKey2, _ := json.Marshal(PK2)
 	hmacval, _ := userlib.HMACEval(mashalKey2, []byte(username))
 	user_uuid, _ := uuid.FromBytes(hmacval)
 
-	unmarshalledUser, _= userlib.DatastoreGet(user_uuid)
+	unmarshalledUser, _ = userlib.DatastoreGet(user_uuid)
 
 	json.Unmarshal(unmarshalledUser, userdata)
 
-	Pwd, _ := userlib.HashKDF([]byte(password),[]byte("odin"))
+	Pwd, _ := userlib.HashKDF([]byte(password), []byte("odin"))
 	if string(userdata.UserPWDhash) != string(Pwd) {
 		return nil, er2
 	}
 
 	return userdataptr, nil
+
 }
 
 func (userdata *User) StoreFile(filename string, content []byte) (err error) {
