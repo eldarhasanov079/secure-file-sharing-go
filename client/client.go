@@ -297,11 +297,11 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	userlib.DatastoreSet(invite.FileUUID, EncryptedFile)
 
 	// Filling out the Content Pointer
-	contentBytes, err := json.Marshal(content)
-	if err != nil {
-		return err
-	}
-	NodeC.ContentBytes = contentBytes
+	//contentBytes, err := json.Marshal(content)
+	//if err != nil {
+	//	return err
+	//}
+	NodeC.ContentBytes = content
 	NodeC.NextNode = file.AppendPntr
 	NodeContent, _ := json.Marshal(NodeC)
 	userlib.DatastoreSet(file.ContentPntr, NodeContent)
@@ -380,7 +380,7 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 
 	AppendMarshalled, _ := json.Marshal(NodeAppend)
 	userlib.DatastoreSet(appendPntr, AppendMarshalled)
-	FileMarshalled, _ := json.Marshal(file)
+	FileMarshalled, _ := json.Marshal(fileFinal)
 	EncryptedFile := userlib.SymEnc(smk, userlib.RandomBytes(16), FileMarshalled)
 	EncryptedFile, _ = json.Marshal(EncryptedFile)
 	userlib.DatastoreSet(invite.FileUUID, EncryptedFile)
