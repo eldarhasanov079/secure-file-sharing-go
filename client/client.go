@@ -134,7 +134,7 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 	var user_uuid userlib.UUID
 	var er error
 	var leng uint32
-
+	leng = 16
 	er = errors.New("Username already exists")
 	userdata.Username = username
 
@@ -160,16 +160,26 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 	mashalKey2, _ := json.Marshal(PR2)
 	mashalKey3, _ := json.Marshal(PR3)
 
+	//mashalUUID, _ := json.Marshal(PK1)
+
 	userdata.UserPrK1 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey1)
 	userdata.UserPrK2 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey2)
 	userdata.UserPrK3 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey3)
 
-	hmacval, _ := userlib.HMACEval(mashalKey2, []byte(username))
-	user_uuid, _ = uuid.FromBytes(hmacval)
+	//hmacval, _ := userlib.HMACEval(mashalUUID, []byte(username))
+	hash := userlib.Hash([]byte(username))
+	user_uuid, err = uuid.FromBytes(hash[:16])
+	if err != nil {
+		// Normally, we would `return err` here. But, since this function doesn't return anything,
+		// we can just panic to terminate execution. ALWAYS, ALWAYS, ALWAYS check for errors! Your
+		// code should have hundreds of "if err != nil { return err }" statements by the end of this
+		// project. You probably want to avoid using panic statements in your own code.
+		panic(errors.New("An error occurred while generating a UUID: " + err.Error()))
+	}
+	userlib.DebugMsg("Deterministic UUID: %v", user_uuid.String())
 
 	userstruct, _ := json.Marshal(userdata)
 	userlib.DatastoreSet(user_uuid, userstruct)
-
 	return &userdata, nil
 }
 
@@ -177,7 +187,9 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 	var userdata User
 	userdataptr = &userdata
 	var er1, er2 error
-	var PK2 userlib.PKEEncKey
+	var leng uint32
+	leng = 16
+	//var PK1 userlib.PKEEncKey
 
 	var unmarshalledUser []byte
 
@@ -185,7 +197,7 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 	er2 = errors.New("Password invalid")
 
 	_, k1 := userlib.KeystoreGet(username + "1")
-	PK2, k2 := userlib.KeystoreGet(username + "2")
+	_, k2 := userlib.KeystoreGet(username + "2")
 	_, k3 := userlib.KeystoreGet(username + "3")
 
 	if k1 == false && k2 == false && k3 == false {
@@ -194,16 +206,23 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 
 	//userdata.Username = username
 
-	mashalKey2, _ := json.Marshal(PK2)
-	hmacval, _ := userlib.HMACEval(mashalKey2, []byte(username))
-	user_uuid, _ := uuid.FromBytes(hmacval)
+	hash := userlib.Hash([]byte(username))
+	user_uuid, err := uuid.FromBytes(hash[:16])
+	if err != nil {
+		// Normally, we would `return err` here. But, since this function doesn't return anything,
+		// we can just panic to terminate execution. ALWAYS, ALWAYS, ALWAYS check for errors! Your
+		// code should have hundreds of "if err != nil { return err }" statements by the end of this
+		// project. You probably want to avoid using panic statements in your own code.
+		panic(errors.New("An error occurred while generating a UUID: " + err.Error()))
+	}
+	userlib.DebugMsg("Deterministic UUID: %v", user_uuid.String())
 
 	unmarshalledUser, _ = userlib.DatastoreGet(user_uuid)
 
-	json.Unmarshal(unmarshalledUser, userdata)
+	json.Unmarshal(unmarshalledUser, &userdata)
 
-	Pwd, _ := userlib.HashKDF([]byte(password), []byte("odin"))
-	if string(userdata.UserPWDhash) != string(Pwd) {
+	pwd := userlib.Argon2Key([]byte(password), []byte("odin"), leng)
+	if string(userdata.UserPWDhash) != string(pwd) {
 		return nil, er2
 	}
 
