@@ -109,11 +109,12 @@ func someUsefulThings() {
 // A Go struct is like a Python or Java class - it can have attributes
 // (e.g. like the Username attribute) and methods (e.g. like the StoreFile method below).
 type User struct {
-	Username    string
-	UserPWDhash []byte
-	UserPrK1    []byte
-	UserPrK2    []byte
-	UserPrK3    []byte
+	Username     string
+	UsernameHash []byte
+	UserPWDhash  []byte
+	UserPrK1     []byte
+	UserPrK2     []byte
+	UserPrK3     []byte
 
 	// You can add other attributes here if you want! But note that in order for attributes to
 	// be included when this struct is serialized to/from JSON, they must be capitalized.
@@ -122,14 +123,6 @@ type User struct {
 	// of this struct that's stored in datastore, then you can use a "private" variable (e.g. one that
 	// begins with a lowercase letter).
 }
-
-type File struct {
-	Owner []byte
-	Filehash string
-	ContentPntr userlib.UUID //start of linked list
-	AppendPntr userlib.UUID //end of linked list
-}
-
 
 // NOTE: The following methods have toy (insecure!) implementations.
 
@@ -145,6 +138,7 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 	leng = 16
 	er = errors.New("Username already exists")
 	userdata.Username = username
+	userdata.UsernameHash = userlib.Hash([]byte(username))
 
 	_, k1 := userlib.KeystoreGet(username + "1")
 	_, k2 := userlib.KeystoreGet(username + "2")
@@ -188,6 +182,10 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 
 	userstruct, _ := json.Marshal(userdata)
 	userlib.DatastoreSet(user_uuid, userstruct)
+	userdata.UserPrK1 = mashalKey1
+	userdata.UserPrK2 = mashalKey2
+	userdata.UserPrK3 = mashalKey3
+
 	return &userdata, nil
 }
 
@@ -234,20 +232,61 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 		return nil, er2
 	}
 
+	SmK := userlib.Argon2Key([]byte(password), []byte("dva"), leng)
+
+	userdata.UserPrK1 = userlib.SymDec(SmK, userdata.UserPrK1)
+	userdata.UserPrK2 = userlib.SymDec(SmK, userdata.UserPrK2)
+	userdata.UserPrK3 = userlib.SymDec(SmK, userdata.UserPrK3)
 	return userdataptr, nil
 
 }
 
+type File struct {
+	Owner       []byte
+	Filehash    string
+	ListOfUsers userlib.UUID
+	ContentPntr userlib.UUID //start of linked list
+	AppendPntr  userlib.UUID //end of linked list
+}
+
+type Invitation struct {
+	SymKeyUUID userlib.UUID
+	FileUUID   userlib.UUID
+}
+
 func (userdata *User) StoreFile(filename string, content []byte) (err error) {
-	storageKey, err := uuid.FromBytes(userlib.Hash([]byte(filename + userdata.Username))[:16])
+
+	// var invite Invitation
+	// var file File
+
+	// Define the UUID to place invitation to
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	uuid_file, err := uuid.FromBytes(FilenameUser)
 	if err != nil {
 		return err
 	}
+
+	// Generating random UUIDs
+	// R1 := uuid.New()
+	// R2 := uuid.New()
+	// invite.SymKeyUUID = R1
+	// invite.FileUUID = R2
+
+	// // Create random symmetric key
+	// //SymKey := userlib.RandomBytes(16)
+
+	// // Defining the File Struct Instance
+	// file.AppendPntr = uuid.New()
+	// file.ContentPntr = uuid.New()
+	// //file.Filehash
+	// //file.ListOfUsers
+	// //file.Owner
+
 	contentBytes, err := json.Marshal(content)
 	if err != nil {
 		return err
 	}
-	userlib.DatastoreSet(storageKey, contentBytes)
+	userlib.DatastoreSet(uuid_file, contentBytes)
 	return
 }
 
