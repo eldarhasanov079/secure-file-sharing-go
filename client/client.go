@@ -123,6 +123,14 @@ type User struct {
 	// begins with a lowercase letter).
 }
 
+type File struct {
+	Owner []byte
+	Filehash string
+	ContentPntr userlib.UUID //start of linked list
+	AppendPntr userlib.UUID //end of linked list
+}
+
+
 // NOTE: The following methods have toy (insecure!) implementations.
 
 func InitUser(username string, password string) (userdataptr *User, err error) {
