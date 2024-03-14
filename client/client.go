@@ -171,6 +171,7 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 	//hmacval, _ := userlib.HMACEval(mashalUUID, []byte(username))
 	hash := userlib.Hash([]byte(username))
 	user_uuid, err = uuid.FromBytes(hash[:16])
+	userdata.User_uuid = user_uuid
 	if err != nil {
 		// Normally, we would `return err` here. But, since this function doesn't return anything,
 		// we can just panic to terminate execution. ALWAYS, ALWAYS, ALWAYS check for errors! Your
@@ -281,7 +282,8 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	// Create random symmetric key
 	SymKey := userlib.RandomBytes(16)
 	EncryptedSymKey, _ := userlib.PKEEnc(PK1, SymKey)
-	userlib.DatastoreSet(invite.SymKeyUUID, EncryptedSymKey)
+	EcnryptedSymKeyMarshal, _ := json.Marshal(EncryptedSymKey)
+	userlib.DatastoreSet(invite.SymKeyUUID, EcnryptedSymKeyMarshal)
 
 	// Defining the File Struct Instance
 	file.AppendPntr = uuid.New()
@@ -388,6 +390,7 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 }
 
 func (userdata *User) LoadFile(filename string) (content []byte, err error) {
+	///////////////////////////////////////////////////////
 	//storageKey, err := uuid.FromBytes(userlib.Hash([]byte(filename + userdata.Username))[:16])
 
 	// Define the UUID to get invitation from
@@ -396,11 +399,11 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 
 	// RETRIEVING THE INVITATION
 	// Gets marshalled invite struct
-	inviteMarshalled, errorUUID := userlib.DatastoreGet(uuid_invite)
+	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
 
-	if errorUUID != false {
-		panic(errors.New("An error occurred while getting the UUID for invitation: " + err.Error()))
-	}
+	//if errorUUID != false {
+	//	panic(errors.New("An error occurred while getting the UUID for invitation: " + err.Error()))
+	//}
 
 	if err != nil {
 		return nil, err
@@ -413,11 +416,11 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	r2 := invite.FileUUID   //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	smkMarshalled, errorUUID := userlib.DatastoreGet(r1)
+	smkMarshalled, _ := userlib.DatastoreGet(r1)
 
-	if errorUUID != false {
-		panic(errors.New("An error occurred while getting the UUID of Symmetric Key: " + err.Error()))
-	}
+	//if errorUUID != false {
+	//	panic(errors.New("An error occurred while getting the UUID of Symmetric Key: " + err.Error()))
+	//}
 
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
@@ -427,11 +430,11 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	smk, _ = userlib.PKEDec(secretKey, smk)
 
 	// RETRIEVING THE FILE STRUCT
-	fileStructMarshalled, errorUUID := userlib.DatastoreGet(r2)
+	fileStructMarshalled, _ := userlib.DatastoreGet(r2)
 
-	if errorUUID != false {
-		panic(errors.New("An error occurred while getting the UUID of File: " + err.Error()))
-	}
+	//if errorUUID != false {
+	//	panic(errors.New("An error occurred while getting the UUID of File: " + err.Error()))
+	//}
 
 	// Retrieving the file struct and performing Symmetric Decryption
 	var fileStruct []byte
@@ -446,7 +449,7 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	var initialReadNode ContentNode
 	var initialContent []byte
 	//var secondNodeUUID userlib.UUID
-	initialReadNodeMarshalled, errorUUID := userlib.DatastoreGet(contentPntr)
+	initialReadNodeMarshalled, _ := userlib.DatastoreGet(contentPntr)
 	json.Unmarshal(initialReadNodeMarshalled, &initialReadNode)
 
 	initialContent = initialReadNode.ContentBytes
