@@ -506,8 +506,8 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 	//smk, _ = userlib.PKEDec(secretKey, smk)
 
 	var inviteForTarget Invitation
-	var PK2 userlib.PKEEncKey
-	PK2, _ = userlib.KeystoreGet(userdata.Username + "1")
+	var PK1 userlib.PKEEncKey
+	PK1, _ = userlib.KeystoreGet(recipientUsername + "1")
 
 	// Define the UUID to place invitation to
 	invitationPtr = uuid.New()
@@ -521,7 +521,7 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 
 	// Create random symmetric key
 	SymKey := smk
-	EncryptedSymKey, _ := userlib.PKEEnc(PK2, SymKey)
+	EncryptedSymKey, _ := userlib.PKEEnc(PK1, SymKey)
 	EcnryptedSymKeyMarshal, _ := json.Marshal(EncryptedSymKey)
 	userlib.DatastoreSet(inviteForTarget.SymKeyUUID, EcnryptedSymKeyMarshal)
 
