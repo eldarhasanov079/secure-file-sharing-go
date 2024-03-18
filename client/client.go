@@ -441,12 +441,20 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	nodeConMarshalled, _ := json.Marshal(NodeCon)
 	userlib.DatastoreSet(appendPntr, nodeConMarshalled)
 
+	///// HERE ADD CONTAINER AROUND THIS
 	fileFinal.AppendPntr = NodeAppend.NextNode
 	fileFinal.AppendIndex++
 	FileMarshalled, _ := json.Marshal(fileFinal)
 	EncryptedFile := userlib.SymEnc(smk, userlib.RandomBytes(16), FileMarshalled)
 	EncryptedFile, _ = json.Marshal(EncryptedFile)
-	userlib.DatastoreSet(invite.FileUUID, EncryptedFile)
+
+	fileContainer.FileMarshalled = EncryptedFile
+	// CREATE NEW SIGNATURE
+
+	fileContainer.FileSign, _ = userlib.DSSign(SK, fileContainer.FileMarshalled) // SIGNATURE 3
+	fileConMarshalled, _ := json.Marshal(fileContainer)
+
+	userlib.DatastoreSet(invite.FileUUID, fileConMarshalled)
 
 	return nil
 
@@ -471,6 +479,7 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
+	
 
 	// RETRIEVING THE SYMMETRIC KEY
 	smkMarshalled, _ := userlib.DatastoreGet(r1)
@@ -521,26 +530,41 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	// Saving pointers from the acquired file
 	contentPntr := fileFinal.ContentPntr
 	appendPntr := fileFinal.AppendPntr
+
+	initialContainerMarshalled, _ := userlib.DatastoreGet(contentPntr)
+	var initialContainer NodeContainer
+	json.Unmarshal(initialContainerMarshalled, &initialContainer)
+
+
 	var initialReadNode ContentNode
 	var initialContent []byte
 	//var secondNodeUUID userlib.UUID
-	initialReadNodeMarshalled, _ := userlib.DatastoreGet(contentPntr)
-	json.Unmarshal(initialReadNodeMarshalled, &initialReadNode)
+	
+	json.Unmarshal(initialContainer.NodeMarshalled, &initialReadNode)
 
 	initialContent = initialReadNode.ContentBytes
 	//secondNodeUUID = initialReadNode.NextNode
 
 	totalContent := initialContent
 
+	userlib.DebugMsg(string(initialContent))
+
+
 	current := initialReadNode.NextNode
 	for {
 		if current == appendPntr {
 			break
 		}
-		sliceMarshalled, _ := userlib.DatastoreGet(current)
+		sliceContainerMarshalled, _ := userlib.DatastoreGet(current)
+		var sliceContainer NodeContainer
+		json.Unmarshal(sliceContainerMarshalled, &sliceContainer)
+
 		var slice ContentNode
-		json.Unmarshal(sliceMarshalled, &slice)
+		json.Unmarshal(sliceContainer.NodeMarshalled, &slice)
+		
 		nodeContent := slice.ContentBytes
+		userlib.DebugMsg(string(nodeContent))
+
 		totalContent = append(totalContent, nodeContent...)
 		current = slice.NextNode
 	}
