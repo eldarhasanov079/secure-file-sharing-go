@@ -114,7 +114,7 @@ type User struct {
 	UserPWDhash  []byte
 	UserPrK1     []byte // PK1 and PrK1 are created to encrypt and decrypt symmetric key
 	UserPrK2     []byte // PK2 and PrK2 are created to encrypt and decrypt invitations to other users
-	UserPrK3     []byte
+	UserSignKey  []byte
 
 	// You can add other attributes here if you want! But note that in order for attributes to
 	// be included when this struct is serialized to/from JSON, they must be capitalized.
@@ -129,8 +129,10 @@ type User struct {
 func InitUser(username string, password string) (userdataptr *User, err error) {
 	var userdata User
 	userdataptr = &userdata
-	var PK1, PK2, PK3 userlib.PKEEncKey
-	var PR1, PR2, PR3 userlib.PKEDecKey
+	var PK1, PK2 userlib.PKEEncKey
+	var PR1, PR2 userlib.PKEDecKey
+	var SK userlib.DSSignKey
+	var VK userlib.DSVerifyKey
 	var SmK []byte
 	var user_uuid userlib.UUID
 	var er error
@@ -150,23 +152,23 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 
 	PK1, PR1, _ = userlib.PKEKeyGen()
 	PK2, PR2, _ = userlib.PKEKeyGen()
-	PK3, PR3, _ = userlib.PKEKeyGen()
+	SK, VK, _ = userlib.DSKeyGen()
 
 	userdata.UserPWDhash = userlib.Argon2Key([]byte(password), []byte("odin"), leng)
 	SmK = userlib.Argon2Key([]byte(password), []byte("dva"), leng)
 	userlib.KeystoreSet(username+"1", PK1)
 	userlib.KeystoreSet(username+"2", PK2)
-	userlib.KeystoreSet(username+"3", PK3)
+	userlib.KeystoreSet(username+"3", VK)
 
 	mashalKey1, _ := json.Marshal(PR1)
 	mashalKey2, _ := json.Marshal(PR2)
-	mashalKey3, _ := json.Marshal(PR3)
+	mashalKey3, _ := json.Marshal(SK)
 
 	//mashalUUID, _ := json.Marshal(PK1)
 
 	userdata.UserPrK1 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey1)
 	userdata.UserPrK2 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey2)
-	userdata.UserPrK3 = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey3)
+	userdata.UserSignKey = userlib.SymEnc(SmK, userlib.RandomBytes(16), mashalKey3)
 
 	//hmacval, _ := userlib.HMACEval(mashalUUID, []byte(username))
 	hash := userlib.Hash([]byte(username))
@@ -185,7 +187,7 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 	userlib.DatastoreSet(user_uuid, userstruct)
 	userdata.UserPrK1 = mashalKey1
 	userdata.UserPrK2 = mashalKey2
-	userdata.UserPrK3 = mashalKey3
+	userdata.UserSignKey = mashalKey3
 
 	return &userdata, nil
 }
@@ -237,36 +239,60 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 
 	userdata.UserPrK1 = userlib.SymDec(SmK, userdata.UserPrK1)
 	userdata.UserPrK2 = userlib.SymDec(SmK, userdata.UserPrK2)
-	userdata.UserPrK3 = userlib.SymDec(SmK, userdata.UserPrK3)
+	userdata.UserSignKey = userlib.SymDec(SmK, userdata.UserSignKey)
 	return userdataptr, nil
 
 }
 
 type File struct {
 	Owner       string
+	Sig         []byte
 	Filehash    []byte
 	ListOfUsers userlib.UUID
 	ContentPntr userlib.UUID //start of linked list
 	AppendPntr  userlib.UUID //end of linked list
+	AppendIndex int
+}
+
+type FileContainer struct {
+	FileMarshalled []byte
+	FileSign       []byte
 }
 
 type Invitation struct {
 	SymKeyUUID userlib.UUID
 	FileUUID   userlib.UUID
+	InvSign    []byte
 }
 
 type ContentNode struct {
 	ContentBytes []byte
 	NextNode     userlib.UUID
+	Index        int
+}
+
+type NodeContainer struct {
+	NodeMarshalled []byte
+	NodeSign       []byte
+}
+
+type Pair struct {
+	SymKeyUUIDp userlib.UUID
+	FileUUIDp   userlib.UUID
 }
 
 func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 
 	var invite Invitation
+	var pair Pair
+	var fileCon FileContainer
+	var NodeCon NodeContainer
 	var file File
 	var NodeC ContentNode
 	var PK1 userlib.PKEEncKey
+	var SK userlib.DSSignKey
 	PK1, _ = userlib.KeystoreGet(userdata.Username + "1")
+	json.Unmarshal(userdata.UserSignKey, &SK)
 
 	// Define the UUID to place invitation to
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
@@ -278,6 +304,11 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	// Generating random UUIDs
 	invite.SymKeyUUID = uuid.New()
 	invite.FileUUID = uuid.New()
+	pair.FileUUIDp = invite.FileUUID
+	pair.SymKeyUUIDp = invite.SymKeyUUID
+
+	MarshalledPair, _ := json.Marshal(pair)
+	invite.InvSign, _ = userlib.DSSign(SK, MarshalledPair) // SIGNATURE 1
 
 	// Create random symmetric key
 	SymKey := userlib.RandomBytes(16)
@@ -291,23 +322,33 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	file.Filehash = userlib.Hash([]byte(filename))
 	file.ListOfUsers = uuid.New()
 	file.Owner = userdata.Username
+	file.Sig, _ = userlib.DSSign(SK, []byte(userdata.Username)) //SIGNATURE 2
+	file.AppendIndex = 1
 	FileMarshalled, _ := json.Marshal(file)
 	EncryptedFile := userlib.SymEnc(SymKey, userlib.RandomBytes(16), FileMarshalled)
 	EncryptedFile, _ = json.Marshal(EncryptedFile)
-	userlib.DatastoreSet(invite.FileUUID, EncryptedFile)
+
+	//Creation and storing of File Container
+	fileCon.FileMarshalled = EncryptedFile
+	fileCon.FileSign, _ = userlib.DSSign(SK, fileCon.FileMarshalled) // SIGNATURE 3
+	fileConMarshalled, _ := json.Marshal(fileCon)
+	userlib.DatastoreSet(invite.FileUUID, fileConMarshalled)
 
 	// Filling out the Content Pointer
-	//contentBytes, err := json.Marshal(content)
-	//if err != nil {
-	//	return err
-	//}
 	NodeC.ContentBytes = content
 	NodeC.NextNode = file.AppendPntr
+	NodeC.Index = 0
 	NodeContent, _ := json.Marshal(NodeC)
-	userlib.DatastoreSet(file.ContentPntr, NodeContent)
 
-	// Storing the Invite struct on Data Stor
+	//Creation and storing of Node Container
+	NodeCon.NodeMarshalled = NodeContent
+	NodeCon.NodeSign, _ = userlib.DSSign(SK, NodeCon.NodeMarshalled) // SIGNATURE I
+	nodeConMarshalled, _ := json.Marshal(NodeCon)
+	userlib.DatastoreSet(file.ContentPntr, nodeConMarshalled)
+
+	// Storing the Invite struct on Data Store
 	InviteFile, _ := json.Marshal(invite)
+
 	userlib.DatastoreSet(uuid_invite, InviteFile)
 
 	return
@@ -316,7 +357,6 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 func (userdata *User) AppendToFile(filename string, content []byte) error {
 
 	///////////////////////////////////////////////////////
-	//storageKey, err := uuid.FromBytes(userlib.Hash([]byte(filename + userdata.Username))[:16])
 
 	// Define the UUID to get invitation from
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
@@ -325,10 +365,6 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	// RETRIEVING THE INVITATION
 	// Gets marshalled invite struct
 	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
-
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID for invitation: " + err.Error()))
-	//}
 
 	if err != nil {
 		return err
@@ -343,10 +379,6 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	// RETRIEVING THE SYMMETRIC KEY
 	smkMarshalled, _ := userlib.DatastoreGet(r1)
 
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID of Symmetric Key: " + err.Error()))
-	//}
-
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
 	json.Unmarshal(smkMarshalled, &smk)
@@ -355,11 +387,10 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	smk, _ = userlib.PKEDec(secretKey, smk)
 
 	// RETRIEVING THE FILE STRUCT
-	fileStructMarshalled, _ := userlib.DatastoreGet(r2)
-
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID of File: " + err.Error()))
-	//}
+	fileContainerMarshalled, _ := userlib.DatastoreGet(r2)
+	var fileContainer FileContainer
+	json.Unmarshal(fileContainerMarshalled, &fileContainer)
+	fileStructMarshalled := fileContainer.FileMarshalled
 
 	// Retrieving the file struct and performing Symmetric Decryption
 	var fileStruct []byte
@@ -369,6 +400,28 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	json.Unmarshal(file, &fileFinal)
 
 	// Saving pointers from the acquired file
+	var VK userlib.DSVerifyKey
+	VK, _ = userlib.KeystoreGet(fileFinal.Owner + "3")
+
+	///////////////////    SIGNATURE 3 CHECK
+	if userlib.DSVerify(VK, []byte(fileContainer.FileMarshalled), fileContainer.FileSign) != nil {
+		return err
+	}
+
+	////////////////////   SIGNATURE 2 CHECK
+	if userlib.DSVerify(VK, []byte(fileFinal.Owner), fileFinal.Sig) != nil {
+		return err
+	}
+
+	///////////////////   SIGNATURE 1 CHECK
+	var pair Pair
+	pair.FileUUIDp = invite.FileUUID
+	pair.SymKeyUUIDp = invite.SymKeyUUID
+	MarshalledPair, _ := json.Marshal(pair)
+	if userlib.DSVerify(VK, MarshalledPair, invite.InvSign) != nil {
+		return err
+	}
+
 	appendPntr := fileFinal.AppendPntr
 
 	///////////////////////////////////
@@ -376,10 +429,20 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	var NodeAppend ContentNode
 	NodeAppend.ContentBytes = content
 	NodeAppend.NextNode = uuid.New()
-	fileFinal.AppendPntr = NodeAppend.NextNode
-
+	NodeAppend.Index = fileFinal.AppendIndex
 	AppendMarshalled, _ := json.Marshal(NodeAppend)
-	userlib.DatastoreSet(appendPntr, AppendMarshalled)
+
+	//Creation and storing of Node Container
+	var NodeCon NodeContainer
+	var SK userlib.DSSignKey
+	json.Unmarshal(userdata.UserSignKey, &SK)
+	NodeCon.NodeMarshalled = AppendMarshalled
+	NodeCon.NodeSign, _ = userlib.DSSign(SK, NodeCon.NodeMarshalled) // SIGNATURE I
+	nodeConMarshalled, _ := json.Marshal(NodeCon)
+	userlib.DatastoreSet(appendPntr, nodeConMarshalled)
+
+	fileFinal.AppendPntr = NodeAppend.NextNode
+	fileFinal.AppendIndex++
 	FileMarshalled, _ := json.Marshal(fileFinal)
 	EncryptedFile := userlib.SymEnc(smk, userlib.RandomBytes(16), FileMarshalled)
 	EncryptedFile, _ = json.Marshal(EncryptedFile)
@@ -399,10 +462,6 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	// Gets marshalled invite struct
 	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
 
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID for invitation: " + err.Error()))
-	//}
-
 	if err != nil {
 		return nil, err
 	}
@@ -416,10 +475,6 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	// RETRIEVING THE SYMMETRIC KEY
 	smkMarshalled, _ := userlib.DatastoreGet(r1)
 
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID of Symmetric Key: " + err.Error()))
-	//}
-
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
 	json.Unmarshal(smkMarshalled, &smk)
@@ -428,11 +483,10 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	smk, _ = userlib.PKEDec(secretKey, smk)
 
 	// RETRIEVING THE FILE STRUCT
-	fileStructMarshalled, _ := userlib.DatastoreGet(r2)
-
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID of File: " + err.Error()))
-	//}
+	fileContainerMarshalled, _ := userlib.DatastoreGet(r2)
+	var fileContainer FileContainer
+	json.Unmarshal(fileContainerMarshalled, &fileContainer)
+	fileStructMarshalled := fileContainer.FileMarshalled
 
 	// Retrieving the file struct and performing Symmetric Decryption
 	var fileStruct []byte
@@ -440,6 +494,29 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	file := userlib.SymDec(smk, fileStruct)
 	var fileFinal File
 	json.Unmarshal(file, &fileFinal)
+
+	// Saving pointers from the acquired file
+	var VK userlib.DSVerifyKey
+	VK, _ = userlib.KeystoreGet(fileFinal.Owner + "3")
+
+	///////////////////    SIGNATURE 3 CHECK
+	if userlib.DSVerify(VK, []byte(fileContainer.FileMarshalled), fileContainer.FileSign) != nil {
+		return nil, err
+	}
+
+	////////////////////   SIGNATURE 2 CHECK
+	if userlib.DSVerify(VK, []byte(fileFinal.Owner), fileFinal.Sig) != nil {
+		return nil, err
+	}
+
+	///////////////////   SIGNATURE 1 CHECK
+	var pair Pair
+	pair.FileUUIDp = invite.FileUUID
+	pair.SymKeyUUIDp = invite.SymKeyUUID
+	MarshalledPair, _ := json.Marshal(pair)
+	if userlib.DSVerify(VK, MarshalledPair, invite.InvSign) != nil {
+		return nil, err
+	}
 
 	// Saving pointers from the acquired file
 	contentPntr := fileFinal.ContentPntr
@@ -482,10 +559,6 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 	// Gets marshalled invite struct
 	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
 
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID for invitation: " + err.Error()))
-	//}
-
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
 
@@ -503,7 +576,6 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 	smk, _ = userlib.PKEDec(secretKey, smk)
 
 	// Prepare the invitation for Target User
-	//smk, _ = userlib.PKEDec(secretKey, smk)
 
 	var inviteForTarget Invitation
 	var PK1 userlib.PKEEncKey
@@ -511,9 +583,6 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 
 	// Define the UUID to place invitation to
 	invitationPtr = uuid.New()
-	// if err != nil {
-	// 	return err
-	// }
 
 	// Generating random UUIDs
 	inviteForTarget.SymKeyUUID = uuid.New()
@@ -526,6 +595,7 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 	userlib.DatastoreSet(inviteForTarget.SymKeyUUID, EcnryptedSymKeyMarshal)
 
 	invitationMarshalled, _ := json.Marshal(inviteForTarget)
+
 	userlib.DatastoreSet(invitationPtr, invitationMarshalled)
 
 	return invitationPtr, nil
@@ -540,25 +610,12 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	// Gets marshalled invite struct
 	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
 
-	//if errorUUID != false {
-	//	panic(errors.New("An error occurred while getting the UUID for invitation: " + err.Error()))
-	//}
-
-	// if err != nil {
-	// 	return nil, err
-	// }
-
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
-
-	r1 := invite.SymKeyUUID //UUID of symmetric key
-	r2 := invite.FileUUID   //UUID of file struct
 
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
 	uuid_invite, _ = uuid.FromBytes(FilenameUser[:16])
 
-	invite.SymKeyUUID = r1
-	invite.FileUUID = r2
 	// Storing the Invite struct on Data Store
 	InviteFile, _ := json.Marshal(invite)
 	userlib.DatastoreSet(uuid_invite, InviteFile)
