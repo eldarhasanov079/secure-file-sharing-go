@@ -372,8 +372,8 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	return
 }
 
-func (userdata *User) AppendToFile(filename string, content []byte) error {
 
+func (userdata *User) AppendToFile(filename string, content []byte) error {
 	///////////////////////////////////////////////////////
 
 	// Define the UUID to get invitation from
@@ -395,7 +395,11 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	r2 := invite.FileUUID   //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	smkMarshalled, _ := userlib.DatastoreGet(r1)
+	smkMarshalled, found:= userlib.DatastoreGet(r1)
+
+	if !found {
+		return errors.New("DataStore get for r1 failed")
+	}
 
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
@@ -430,12 +434,12 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 
 	///////////////////    SIGNATURE 3 CHECK
 	if userlib.DSVerify(VKEditor, []byte(fileContainer.FileMarshalled), fileContainer.FileSign) != nil {
-		return err
+		return errors.New("Signature 3 Failed (File container corrupt or garbage)")
 	}
 
 	////////////////////   SIGNATURE 2 CHECK
 	if userlib.DSVerify(VK, []byte(fileFinal.Owner), fileFinal.Sig) != nil {
-		return err
+		return errors.New("Signature 2 Failed (File owner or file corrupt)")
 	}
 
 	//var VKrecipient userlib.DSVerifyKey /// ???????
@@ -447,7 +451,7 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	pair.SymKeyUUIDp = invite.SymKeyUUID
 	MarshalledPair, _ := json.Marshal(pair)
 	if userlib.DSVerify(VKmine, MarshalledPair, invite.InvSign) != nil {
-		return err
+		return errors.New("Signature 1 Failed (Invitation corrupt)")
 	}
 
 	appendPntr := fileFinal.AppendPntr
@@ -546,12 +550,12 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 
 	///////////////////    SIGNATURE 3 CHECK
 	if userlib.DSVerify(VKEditor, []byte(fileContainer.FileMarshalled), fileContainer.FileSign) != nil {
-		return nil, err
+		return nil, errors.New("Signature 3 Failed (File container corrupt or garbage)")
 	}
 
 	////////////////////   SIGNATURE 2 CHECK
 	if userlib.DSVerify(VK, []byte(fileFinal.Owner), fileFinal.Sig) != nil {
-		return nil, err
+		return nil, errors.New("Signature 2 Failed (File owner or file corrupt)")
 	}
 
 	///////////////////   SIGNATURE 1 CHECK
@@ -559,8 +563,9 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	pair.FileUUIDp = invite.FileUUID
 	pair.SymKeyUUIDp = invite.SymKeyUUID
 	MarshalledPair, _ := json.Marshal(pair)
+
 	if userlib.DSVerify(VKmine, MarshalledPair, invite.InvSign) != nil {
-		return nil, err
+		return nil, errors.New("Signature 1 Failed (Invitation signature corrupt)")
 	}
 
 	// Saving pointers from the acquired file
@@ -1002,16 +1007,16 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	rootNodeMarshalled, _ := userlib.DatastoreGet(currentFile.Root)
 	var rootNode FileShareNode
 	json.Unmarshal(rootNodeMarshalled, &rootNode)
-	allUsers, _ := GetAllDescendants(rootNode)
+	allUsers, _ := GetAllDescendants(rootNode) // GETS BOB BUN NOT CHARLES
 
 	// Get a list of users that will be revoked siiu
 	revokedUserNode, _ := findNodeByUsername(rootNode, recipientUsername)
-	revokedUsers, _ := GetAllDescendants(revokedUserNode)
+	revokedUsers, _ := GetAllDescendants(revokedUserNode) //DOESNT WORK
 
 	// Generate a new version of the file using helper function
 	newFile, _ := userdata.LoadFileForRevocation(filename)
 
-
+	// GET ALL DESCENDANTS DOESNT WORK PROPERLY 
 
 	for userIndex := range allUsers {
 
@@ -1036,6 +1041,14 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 
 		} else {
 			//RemoveRevokedUserUUID(rootNode, revokedUserNode.Location)
+			usernameAccess := user.Username
+			usernameHash := userlib.Hash([]byte(usernameAccess))
+			filenameAccess := user.Filename
+			revokedUserFile := userlib.Hash([]byte(filenameAccess + string(usernameHash)))
+			uuid_revoked, _ := uuid.FromBytes(revokedUserFile[:16])
+
+			garbage := []byte("Total garbage here lol")
+			userlib.DatastoreSet(uuid_revoked, garbage)
 		}
 	}
 
@@ -1113,39 +1126,10 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 }
 
 
-// // RemoveRevokedUserUUID searches for the parent node of the node with the revokedUUID and removes the revokedUUID from its ChildrenUUIDs.
-// func RemoveRevokedUserUUID(node *FileShareNode, revokedUUID userlib.UUID) error {
-//     // Iterate through the ChildrenUUIDs of the current node
-//     for i, childUUID := range node.ChildrenUUIDs {
-//         if childUUID == revokedUUID {
-//             // Found the revokedUUID in the current node's children, remove it
-//             node.ChildrenUUIDs = append(node.ChildrenUUIDs[:i], node.ChildrenUUIDs[i+1:]...)
-//             // Optionally, update the node in the datastore after removal
-//             updatedNodeData, err := json.Marshal(node)
-//             if err != nil {
-//                 return fmt.Errorf("failed to marshal updated node: %v", err)
-//             }
-//             if err := userlib.DatastoreSet(node.Location, updatedNodeData); err != nil {
-//                 return fmt.Errorf("failed to update node in datastore: %v", err)
-//             }
-//             return nil // Successfully removed the revokedUUID
-//         } else {
-//             // Continue searching in the child's descendants
-//             childData, err := userlib.DatastoreGet(childUUID)
-//             if err != nil {
-//                 // Consider whether to continue searching the other children or return an error
-//                 continue // or return fmt.Errorf("failed to retrieve child node: %v", err)
-//             }
-//             var childNode FileShareNode
-//             if err := json.Unmarshal(childData, &childNode); err != nil {
-//                 // Consider how to handle unmarshal error
-//                 continue // or return fmt.Errorf("failed to unmarshal child node: %v", err)
-//             }
-//             if err := RemoveRevokedUserUUID(&childNode, revokedUUID); err == nil {
-//                 // Successfully found and removed in a descendant, so update the child in the datastore
-//                 return nil // Propagate success up the recursion stack
-//             }
-//         }
-//     }
-//     return fmt.Errorf("node with UUID %s not found in the descendants of the current node", revokedUUID)
-// }
+// TO DO:
+// REVOCATION: Fix get all descendantes function
+// REVOCATION: Add logic to RevokeUser function to create a new root with removed revoked users from the tree
+// ERRORS: Handle all errors possible in each of the functions
+// CONTENT: Encrypt file content nodes before storing (decrypt before using)
+// FILESHARING: Encrypt file sharing nodes before storing (decrypt before using)
+// USER STRUCT: Signature/HMAC/Encrypt contents of userStruct

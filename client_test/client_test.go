@@ -237,11 +237,13 @@ var _ = Describe("Client Tests", func() {
 			_, err = bob.LoadFile(bobFile)
 			Expect(err).ToNot(BeNil())
 
+			userlib.DebugMsg("Charles lost access to the file.")
 			_, err = charles.LoadFile(charlesFile)
 			Expect(err).ToNot(BeNil())
 
 			userlib.DebugMsg("Checking that the revoked users cannot append to the file.")
 			err = bob.AppendToFile(bobFile, []byte(contentTwo))
+
 			Expect(err).ToNot(BeNil())
 
 			err = charles.AppendToFile(charlesFile, []byte(contentTwo))
