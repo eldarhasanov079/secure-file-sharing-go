@@ -794,11 +794,16 @@ func findNodeByUsername(node FileShareNode, username string) (FileShareNode, boo
 		childNode, err := userlib.DatastoreGet(childUUID)
 		var childUnmarshalled FileShareNode
 		json.Unmarshal(childNode, &childUnmarshalled)
-		if err != false {
+		if err == false {
 			var r FileShareNode
 			return r, false
 		}
-		foundNode, _ := findNodeByUsername(childUnmarshalled, username)
+
+		if childUnmarshalled.Username == username {
+			return childUnmarshalled, true
+		}
+
+		foundNode, err := findNodeByUsername(childUnmarshalled, username)
 		if err == false {
 			return foundNode, true
 		}
@@ -814,6 +819,7 @@ func (root FileShareNode) AddChildToParent(parentUsername string, child FileShar
 
 	parentNode.ChildrenUUIDs = append(parentNode.ChildrenUUIDs, childUUID)
 
+
 	childNodeMarshal, _ := json.Marshal(childNode)
 	userlib.DatastoreSet(childUUID, childNodeMarshal)
 
@@ -824,38 +830,25 @@ func (root FileShareNode) AddChildToParent(parentUsername string, child FileShar
 }
 
 func GetAllDescendants(node FileShareNode) ([]FileShareNode, error) {
-	var descendants []FileShareNode
+    var descendants []FileShareNode
+    descend, err := fetchDescendants(node, descendants)
+    if err != nil {
+        return nil, err
+    }
+    return descend, nil
+}
 
-	// Recursive function to traverse and collect nodes
-	var collectDescendants func(FileShareNode) error
-	collectDescendants = func(n FileShareNode) error {
-		for _, childUUID := range n.ChildrenUUIDs {
-			childData, err := userlib.DatastoreGet(childUUID)
-			if err != true {
-				return errors.New("Cant get descendants") // Handle the error properly, maybe continue with the next child instead of returning
-			}
-
-			var childNode FileShareNode
-			json.Unmarshal(childData, &childNode)
-			if err != true {
-				return errors.New("Cant get descendants") // Handle unmarshal error
-			}
-
-			descendants = append(descendants, childNode) // Add the child node to the descendants list
-			error := collectDescendants(childNode)       // Recurse to add this child's descendants
-			if error != nil {
-				return errors.New("Cant get descendants") // Propagate errors up
-			}
-		}
-		return nil
-	}
-
-	// Start collecting from the given node
-	err := collectDescendants(node)
-	if err != nil {
-		return nil, err
-	}
-	return descendants, nil
+func fetchDescendants(node FileShareNode, descendants []FileShareNode) ([]FileShareNode, error) {
+    for _, childUUID := range node.ChildrenUUIDs {
+        childData, _ := userlib.DatastoreGet(childUUID)
+        var childNode FileShareNode
+        json.Unmarshal(childData, &childNode)
+        // Add this child node to the list of descendants
+        descendants = append(descendants, childNode)
+        // Recursively get this child's descendants
+        fetchDescendants(childNode, descendants)
+    }
+    return descendants, nil
 }
 
 func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err error) {
@@ -1128,6 +1121,7 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 
 // TO DO:
 // REVOCATION: Fix get all descendantes function
+// REVOCATION: Fix append child to parent function
 // REVOCATION: Add logic to RevokeUser function to create a new root with removed revoked users from the tree
 // ERRORS: Handle all errors possible in each of the functions
 // CONTENT: Encrypt file content nodes before storing (decrypt before using)
