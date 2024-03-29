@@ -372,7 +372,6 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	return
 }
 
-
 func (userdata *User) AppendToFile(filename string, content []byte) error {
 	///////////////////////////////////////////////////////
 
@@ -395,7 +394,7 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	r2 := invite.FileUUID   //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	smkMarshalled, found:= userlib.DatastoreGet(r1)
+	smkMarshalled, found := userlib.DatastoreGet(r1)
 
 	if !found {
 		return errors.New("DataStore get for r1 failed")
@@ -773,7 +772,7 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	json.Unmarshal(rootNodeMarshalled, &rootNode)
 
 	rootNode.AddChildToParent(senderUsername, FileShNode)
-
+	//var parentNodeMarshalled, _ = findNodeByUsername(rootNode, senderUsername)
 	return nil
 }
 
@@ -814,14 +813,9 @@ func findNodeByUsername(node FileShareNode, username string) (FileShareNode, boo
 func (root FileShareNode) AddChildToParent(parentUsername string, child FileShareNode) (userlib.UUID, error) {
 	parentNode, _ := findNodeByUsername(root, parentUsername)
 
-	childUUID := uuid.New()
-	childNode := child
+	childUUID := child.Location
 
 	parentNode.ChildrenUUIDs = append(parentNode.ChildrenUUIDs, childUUID)
-
-
-	childNodeMarshal, _ := json.Marshal(childNode)
-	userlib.DatastoreSet(childUUID, childNodeMarshal)
 
 	parentNodeMarshal, _ := json.Marshal(parentNode)
 	userlib.DatastoreSet(parentNode.Location, parentNodeMarshal)
@@ -830,25 +824,25 @@ func (root FileShareNode) AddChildToParent(parentUsername string, child FileShar
 }
 
 func GetAllDescendants(node FileShareNode) ([]FileShareNode, error) {
-    var descendants []FileShareNode
-    descend, err := fetchDescendants(node, descendants)
-    if err != nil {
-        return nil, err
-    }
-    return descend, nil
+	var descendants []FileShareNode
+	descend, err := fetchDescendants(node, descendants)
+	if err != nil {
+		return nil, err
+	}
+	return descend, nil
 }
 
 func fetchDescendants(node FileShareNode, descendants []FileShareNode) ([]FileShareNode, error) {
-    for _, childUUID := range node.ChildrenUUIDs {
-        childData, _ := userlib.DatastoreGet(childUUID)
-        var childNode FileShareNode
-        json.Unmarshal(childData, &childNode)
-        // Add this child node to the list of descendants
-        descendants = append(descendants, childNode)
-        // Recursively get this child's descendants
-        fetchDescendants(childNode, descendants)
-    }
-    return descendants, nil
+	for _, childUUID := range node.ChildrenUUIDs {
+		childData, _ := userlib.DatastoreGet(childUUID)
+		var childNode FileShareNode
+		json.Unmarshal(childData, &childNode)
+		// Add this child node to the list of descendants
+		descendants = append(descendants, childNode)
+		// Recursively get this child's descendants
+		fetchDescendants(childNode, descendants)
+	}
+	return descendants, nil
 }
 
 func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err error) {
@@ -958,7 +952,7 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	json.Unmarshal(newInviteMarshalled, &newInvite)
 
 	//r1New := invite.SymKeyUUID //UUID of symmetric key
-	r2New := invite.FileUUID   //UUID of file struct
+	r2New := invite.FileUUID //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
 	newSmkMarshalled, _ := userlib.DatastoreGet(r1)
@@ -1009,7 +1003,7 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	// Generate a new version of the file using helper function
 	newFile, _ := userdata.LoadFileForRevocation(filename)
 
-	// GET ALL DESCENDANTS DOESNT WORK PROPERLY 
+	// GET ALL DESCENDANTS DOESNT WORK PROPERLY
 
 	for userIndex := range allUsers {
 
@@ -1072,7 +1066,6 @@ func elementInSlice(a FileShareNode, list []FileShareNode) bool {
 	return false
 }
 
-
 func (userdata *User) GetFile(filename string) (file File, err error) {
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
@@ -1117,7 +1110,6 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 
 	return fileFinal, nil
 }
-
 
 // TO DO:
 // REVOCATION: Fix get all descendantes function
