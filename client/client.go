@@ -115,6 +115,7 @@ type User struct {
 	UserPrK1     []byte // PK1 and PrK1 are created to encrypt and decrypt symmetric key
 	UserPrK2     []byte // PK2 and PrK2 are created to encrypt and decrypt invitations to other users
 	UserSignKey  []byte
+	Signature 	 []byte
 
 	// You can add other attributes here if you want! But note that in order for attributes to
 	// be included when this struct is serialized to/from JSON, they must be capitalized.
@@ -331,7 +332,7 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	//Creating and storing FileShareNode
 	var FileRootNode FileShareNode
 	FileRootNode.Username = userdata.Username
-	FileRootNode.Filename = filename
+	FileRootNode.Filename, _ = userlib.PKEEnc(PK1, []byte(filename))
 	FileRootNode.Location = uuid.New()
 	FileRootNode.ChildrenUUIDs = make([]userlib.UUID, 0)
 	FileRootNodeMarshalled, _ := json.Marshal(FileRootNode)
@@ -354,9 +355,10 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	NodeC.NextNode = file.AppendPntr
 	NodeC.Index = 0
 	NodeContent, _ := json.Marshal(NodeC)
+	NodeContentEncrypted := userlib.SymEnc(SymKey, userlib.RandomBytes(16), NodeContent) // Encrypt Node Content
 
 	//Creation and storing of Node Container
-	NodeCon.NodeMarshalled = NodeContent
+	NodeCon.NodeMarshalled = NodeContentEncrypted
 	NodeCon.NodeSign, _ = userlib.DSSign(SK, NodeCon.NodeMarshalled) // SIGNATURE I
 	NodeCon.CreatorUsername = userdata.Username
 	nodeConMarshalled, _ := json.Marshal(NodeCon)
@@ -462,13 +464,14 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	NodeAppend.NextNode = uuid.New()
 	NodeAppend.Index = fileFinal.AppendIndex
 	AppendMarshalled, _ := json.Marshal(NodeAppend)
+	AppendMarshalledEncrypted := userlib.SymEnc(smk, userlib.RandomBytes(16), AppendMarshalled)
 
 	//Creation and storing of Node Container
 	var NodeCon NodeContainer
 	var SK userlib.DSSignKey
 	json.Unmarshal(userdata.UserSignKey, &SK)
-	NodeCon.NodeMarshalled = AppendMarshalled
-	NodeCon.NodeSign, _ = userlib.DSSign(SK, NodeCon.NodeMarshalled) // SIGNATURE I
+	NodeCon.NodeMarshalled = AppendMarshalledEncrypted
+	NodeCon.NodeSign, _ = userlib.DSSign(SK, NodeCon.NodeMarshalled) // SIGNATURE IV
 	NodeCon.CreatorUsername = userdata.Username
 	nodeConMarshalled, _ := json.Marshal(NodeCon)
 	userlib.DatastoreSet(appendPntr, nodeConMarshalled)
@@ -508,10 +511,15 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	}
 
 	var invite Invitation
+
 	json.Unmarshal(inviteMarshalled, &invite)
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
+
+	if r1 == r2 {
+		return nil, errors.New("This is garbage")
+	}
 
 	// RETRIEVING THE SYMMETRIC KEY
 	smkMarshalled, _ := userlib.DatastoreGet(r1)
@@ -579,7 +587,8 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	var initialContent []byte
 	//var secondNodeUUID userlib.UUID
 
-	json.Unmarshal(initialContainer.NodeMarshalled, &initialReadNode)
+	decryptedContent := userlib.SymDec(smk, initialContainer.NodeMarshalled)
+	json.Unmarshal(decryptedContent, &initialReadNode)
 
 	initialContent = initialReadNode.ContentBytes
 	//secondNodeUUID = initialReadNode.NextNode
@@ -595,11 +604,22 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 		}
 
 		sliceContainerMarshalled, _ := userlib.DatastoreGet(current)
+
 		var sliceContainer NodeContainer
 		json.Unmarshal(sliceContainerMarshalled, &sliceContainer)
 
+		var VKcontentCreator userlib.DSVerifyKey
+		VKcontentCreator, _ = userlib.KeystoreGet(sliceContainer.CreatorUsername + "3")
+
+
+		if userlib.DSVerify(VKcontentCreator, sliceContainer.NodeMarshalled, sliceContainer.NodeSign) != nil {
+			return nil, errors.New("Node Content Signature Failed (Node Content Corrupt)")
+		}
+	
+
 		var slice ContentNode
-		json.Unmarshal(sliceContainer.NodeMarshalled, &slice)
+		sliceMarshalledDecrypted := userlib.SymDec(smk, sliceContainer.NodeMarshalled)
+		json.Unmarshal(sliceMarshalledDecrypted, &slice)
 
 		nodeContent := slice.ContentBytes
 		userlib.DebugMsg(string(nodeContent))
@@ -728,6 +748,8 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	// Retriving the Verification Key
 	var VK userlib.DSVerifyKey
 	VK, _ = userlib.KeystoreGet(senderUsername + "3")
+	//PK1, _ := userlib.KeystoreGet(senderUsername + "1")
+	PKOwner1, _ := userlib.KeystoreGet(fileFinal.Owner + "1")
 
 	///////////////////   SIGNATURE 1 CHECK
 	var pair Pair
@@ -761,7 +783,7 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	//Creating and storing FileShareNode on Data Store
 	var FileShNode FileShareNode
 	FileShNode.Username = userdata.Username
-	FileShNode.Filename = filename
+	FileShNode.Filename, _ = userlib.PKEEnc(PKOwner1, []byte(filename))
 	FileShNode.Location = uuid.New()
 	FileShNode.ChildrenUUIDs = make([]userlib.UUID, 0)
 	FileShNodeMarshalled, _ := json.Marshal(FileShNode)
@@ -778,7 +800,7 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 
 type FileShareNode struct {
 	Username      string
-	Filename      string
+	Filename      []byte
 	Location      userlib.UUID
 	ChildrenUUIDs []userlib.UUID
 }
@@ -840,7 +862,7 @@ func fetchDescendants(node FileShareNode, descendants []FileShareNode) ([]FileSh
 		// Add this child node to the list of descendants
 		descendants = append(descendants, childNode)
 		// Recursively get this child's descendants
-		fetchDescendants(childNode, descendants)
+		return fetchDescendants(childNode, descendants)
 	}
 	return descendants, nil
 }
@@ -988,6 +1010,10 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	// Create new invitations for all valid users
 	// Have valid users all accept invitations
 
+	marshalledSK := userdata.UserPrK1
+	var sk userlib.PKEDecKey
+	json.Unmarshal(marshalledSK, &sk)
+
 	currentFile, _ := userdata.GetFile(filename)
 
 	// Get a list of all users who have access through obtaining the root
@@ -998,7 +1024,9 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 
 	// Get a list of users that will be revoked siiu
 	revokedUserNode, _ := findNodeByUsername(rootNode, recipientUsername)
-	revokedUsers, _ := GetAllDescendants(revokedUserNode) //DOESNT WORK
+	revokedUsers, _ := GetAllDescendants(revokedUserNode) 
+
+	revokedUsers = append(revokedUsers, revokedUserNode)
 
 	// Generate a new version of the file using helper function
 	newFile, _ := userdata.LoadFileForRevocation(filename)
@@ -1013,7 +1041,8 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 
 			usernameAccess := user.Username
 			usernameHash := userlib.Hash([]byte(usernameAccess))
-			filenameAccess := user.Filename
+			filenameAccess, _ := userlib.PKEDec(sk, user.Filename)
+			
 
 			// Create a new invitation at invPntr for new file
 			invPntr, _ := userdata.CreateInvitation(filename, usernameAccess)
@@ -1022,7 +1051,7 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 			json.Unmarshal(newInvitationMarshalled, &newInvitation)
 
 			// Go to recipient user's deterministic UUID and replace the invitation
-			FilenameUser := userlib.Hash([]byte(filenameAccess + string(usernameHash)))
+			FilenameUser := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash)))
 			uuid_invite, _ := uuid.FromBytes(FilenameUser[:16])
 			userlib.DatastoreSet(uuid_invite, newInvitationMarshalled)
 
@@ -1030,8 +1059,8 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 			//RemoveRevokedUserUUID(rootNode, revokedUserNode.Location)
 			usernameAccess := user.Username
 			usernameHash := userlib.Hash([]byte(usernameAccess))
-			filenameAccess := user.Filename
-			revokedUserFile := userlib.Hash([]byte(filenameAccess + string(usernameHash)))
+			filenameAccess, _ := userlib.PKEDec(sk, user.Filename)
+			revokedUserFile := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash)))
 			uuid_revoked, _ := uuid.FromBytes(revokedUserFile[:16])
 
 			garbage := []byte("Total garbage here lol")
@@ -1112,10 +1141,6 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 }
 
 // TO DO:
-// REVOCATION: Fix get all descendantes function
-// REVOCATION: Fix append child to parent function
-// REVOCATION: Add logic to RevokeUser function to create a new root with removed revoked users from the tree
 // ERRORS: Handle all errors possible in each of the functions
-// CONTENT: Encrypt file content nodes before storing (decrypt before using)
-// FILESHARING: Encrypt file sharing nodes before storing (decrypt before using)
 // USER STRUCT: Signature/HMAC/Encrypt contents of userStruct
+// ALL SIGNATURES: include UUID in creation and checks
