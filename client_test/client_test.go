@@ -91,9 +91,26 @@ var _ = Describe("Client Tests", func() {
 			alice, err = client.InitUser("alice", defaultPassword)
 			Expect(err).To(BeNil())
 
+			userlib.DebugMsg("Initializing user without password.")
+			bob, err = client.InitUser("gyat", "") // can initialize the user with empty password
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Initializing user Alice with already used username and different password.")
+			alice, err = client.InitUser("alice", wrongPassword) // can not initialize the user with the same username
+			Expect(err).ToNot(BeNil())
+
+			userlib.DebugMsg("Initializing user Alice.")
+			alice, err = client.InitUser("alice", defaultPassword) // also can not initialize
+			Expect(err).ToNot(BeNil())
+
 			userlib.DebugMsg("Getting user Alice.")
 			aliceLaptop, err = client.GetUser("alice", defaultPassword)
 			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Getting unexistant user.")
+			aliceDesktop, err = client.GetUser("bruh", defaultPassword) // can not get unexistant user
+			Expect(err).ToNot(BeNil())
+
 		})
 
 		Specify("Basic Test: Testing Single User Store/Load/Append.", func() {
@@ -105,6 +122,10 @@ var _ = Describe("Client Tests", func() {
 			err = alice.StoreFile(aliceFile, []byte(contentOne))
 			Expect(err).To(BeNil())
 
+			userlib.DebugMsg("Storing file data with the same content again: %s", contentOne)
+			err = alice.StoreFile(aliceFile, []byte(contentOne+contentOne)) // rewrites previous StoreFile
+			Expect(err).To(BeNil())
+
 			userlib.DebugMsg("Appending file data: %s", contentTwo)
 			err = alice.AppendToFile(aliceFile, []byte(contentTwo))
 			Expect(err).To(BeNil())
@@ -113,10 +134,23 @@ var _ = Describe("Client Tests", func() {
 			err = alice.AppendToFile(aliceFile, []byte(contentThree))
 			Expect(err).To(BeNil())
 
+			userlib.DebugMsg("Storing file data with the same content again: %s", contentOne)
+			err = alice.StoreFile(aliceFile, []byte(contentOne+contentOne)) // rewrites previous File fully
+			Expect(err).To(BeNil())
+
 			userlib.DebugMsg("Loading file...")
 			data, err := alice.LoadFile(aliceFile)
+			userlib.DebugMsg("Loading file...")
+			data, err = alice.LoadFile(aliceFile)
+			userlib.DebugMsg("Loading file...")
+			data, err = alice.LoadFile(aliceFile)
+			userlib.DebugMsg("Loading file...")
+			data, err = alice.LoadFile(aliceFile) // loading multiple times does not crash the program
+
+			userlib.DebugMsg("Loading file...")
+			data, err = alice.LoadFile(aliceFile)
 			Expect(err).To(BeNil())
-			Expect(data).To(Equal([]byte(contentOne + contentTwo + contentThree)))
+			Expect(data).To(Equal([]byte(contentOne + contentOne)))
 		})
 
 		Specify("Basic Test: Testing Create/Accept Invite Functionality with multiple users and multiple instances.", func() {

@@ -929,10 +929,14 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 
 	//FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
 	uuid_invite := invitationPtr
+	var err error
 
 	// RETRIEVING THE INVITATION
 	// Gets marshalled invite struct
-	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
+	inviteMarshalled, found := userlib.DatastoreGet(uuid_invite)
+	if !found {
+		return errors.New("KayStore get for VKmine failed")
+	}
 
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
@@ -941,17 +945,26 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	r2 := invite.FileUUID   //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	smkMarshalled, _ := userlib.DatastoreGet(r1)
+	smkMarshalled, found := userlib.DatastoreGet(r1)
+	if !found {
+		return errors.New("KayStore get for VKmine failed")
+	}
 
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
 	json.Unmarshal(smkMarshalled, &smk)
 	var secretKey userlib.PKEDecKey
 	json.Unmarshal(userdata.UserPrK1, &secretKey)
-	smk, _ = userlib.PKEDec(secretKey, smk)
+	smk, err = userlib.PKEDec(secretKey, smk)
+	if err != nil {
+		return err
+	}
 
 	// RETRIEVING THE FILE STRUCT
-	fileContainerMarshalled, _ := userlib.DatastoreGet(r2)
+	fileContainerMarshalled, found1 := userlib.DatastoreGet(r2)
+	if !found1 {
+		return errors.New("KayStore get for VKmine failed")
+	}
 	var fileContainer FileContainer // COMES WITH AN EMPTY FILE
 	json.Unmarshal(fileContainerMarshalled, &fileContainer)
 	fileStructMarshalled := fileContainer.FileMarshalled
@@ -965,15 +978,26 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 
 	// Retriving the Verification Key
 	var VK userlib.DSVerifyKey
-	VK, _ = userlib.KeystoreGet(senderUsername + "3")
+	var found2 bool
+	VK, found2 = userlib.KeystoreGet(senderUsername + "3")
+	if !found2 {
+		return errors.New("KayStore get for VKmine failed")
+	}
 	//PK1, _ := userlib.KeystoreGet(senderUsername + "1")
-	PKOwner1, _ := userlib.KeystoreGet(fileFinal.Owner + "1")
+	var found3 bool
+	PKOwner1, found3 := userlib.KeystoreGet(fileFinal.Owner + "1")
+	if !found3 {
+		return errors.New("KayStore get for VKmine failed")
+	}
 
 	///////////////////   SIGNATURE 1 CHECK
 	var pair Pair
 	pair.FileUUIDp = invite.FileUUID
 	pair.SymKeyUUIDp = invite.SymKeyUUID
-	MarshalledPair, _ := json.Marshal(pair)
+	MarshalledPair, err := json.Marshal(pair)
+	if err != nil {
+		return err
+	}
 
 	if userlib.DSVerify(VK, MarshalledPair, invite.InvSign) != nil {
 		userlib.DebugMsg(string(invite.InvSign))
@@ -982,7 +1006,10 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	////////
 
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
-	uuid_invite, _ = uuid.FromBytes(FilenameUser[:16])
+	uuid_invite, err = uuid.FromBytes(FilenameUser[:16])
+	if err != nil {
+		return err
+	}
 
 	var SK userlib.DSSignKey
 	json.Unmarshal(userdata.UserSignKey, &SK)
@@ -990,24 +1017,43 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	var pairDestination Pair
 	pairDestination.FileUUIDp = invite.FileUUID
 	pairDestination.SymKeyUUIDp = invite.SymKeyUUID
-	MarshalledDestinationPair, _ := json.Marshal(pairDestination)
-	invite.InvSign, _ = userlib.DSSign(SK, MarshalledDestinationPair)
+	MarshalledDestinationPair, err := json.Marshal(pairDestination)
+	if err != nil {
+		return err
+	}
+	invite.InvSign, err = userlib.DSSign(SK, MarshalledDestinationPair)
+	if err != nil {
+		return err
+	}
 
 	// Storing the Invite struct on Data Store
-	InviteFile, _ := json.Marshal(invite)
+	InviteFile, err := json.Marshal(invite)
+	if err != nil {
+		return err
+	}
 
 	userlib.DatastoreSet(uuid_invite, InviteFile)
 
 	//Creating and storing FileShareNode on Data Store
 	var FileShNode FileShareNode
 	FileShNode.Username = userdata.Username
-	FileShNode.Filename, _ = userlib.PKEEnc(PKOwner1, []byte(filename))
+	FileShNode.Filename, err = userlib.PKEEnc(PKOwner1, []byte(filename))
+	if err != nil {
+		return err
+	}
 	FileShNode.Location = uuid.New()
 	FileShNode.ChildrenUUIDs = make([]userlib.UUID, 0)
-	FileShNodeMarshalled, _ := json.Marshal(FileShNode)
+	FileShNodeMarshalled, err := json.Marshal(FileShNode)
+	if err != nil {
+		return err
+	}
 	userlib.DatastoreSet(FileShNode.Location, FileShNodeMarshalled)
 
-	var rootNodeMarshalled, _ = userlib.DatastoreGet(fileFinal.Root)
+	var rootNodeMarshalled, found4 = userlib.DatastoreGet(fileFinal.Root)
+	if !found4 {
+		return errors.New("KayStore get for VKmine failed")
+	}
+
 	var rootNode FileShareNode
 	json.Unmarshal(rootNodeMarshalled, &rootNode)
 
@@ -1051,13 +1097,19 @@ func findNodeByUsername(node FileShareNode, username string) (FileShareNode, boo
 }
 
 func (root FileShareNode) AddChildToParent(parentUsername string, child FileShareNode) (userlib.UUID, error) {
-	parentNode, _ := findNodeByUsername(root, parentUsername)
+	parentNode, found := findNodeByUsername(root, parentUsername)
+	if !found {
+		return uuid.New(), errors.New("KayStore get for VKmine failed")
+	}
 
 	childUUID := child.Location
 
 	parentNode.ChildrenUUIDs = append(parentNode.ChildrenUUIDs, childUUID)
 
-	parentNodeMarshal, _ := json.Marshal(parentNode)
+	parentNodeMarshal, err := json.Marshal(parentNode)
+	if err != nil {
+		return uuid.New(), err
+	}
 	userlib.DatastoreSet(parentNode.Location, parentNodeMarshal)
 
 	return childUUID, nil
@@ -1074,7 +1126,11 @@ func GetAllDescendants(node FileShareNode) ([]FileShareNode, error) {
 
 func fetchDescendants(node FileShareNode, descendants []FileShareNode) ([]FileShareNode, error) {
 	for _, childUUID := range node.ChildrenUUIDs {
-		childData, _ := userlib.DatastoreGet(childUUID)
+		childData, found := userlib.DatastoreGet(childUUID)
+		if !found {
+			var FSN []FileShareNode
+			return FSN, errors.New("KayStore get for VKmine failed")
+		}
 		var childNode FileShareNode
 		json.Unmarshal(childData, &childNode)
 		// Add this child node to the list of descendants
@@ -1091,13 +1147,16 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	var resultFile File
+	if err != nil {
+		return resultFile, err
+	}
 
 	// RETRIEVING THE INVITATION
 	// Gets marshalled invite struct
-	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
+	inviteMarshalled, found := userlib.DatastoreGet(uuid_invite)
 
-	if err != nil {
-		return resultFile, err
+	if found == false {
+		return resultFile, errors.New("Something happened")
 	}
 
 	var invite Invitation
@@ -1107,17 +1166,26 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	r2 := invite.FileUUID   //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	smkMarshalled, _ := userlib.DatastoreGet(r1)
+	smkMarshalled, found := userlib.DatastoreGet(r1)
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
 	json.Unmarshal(smkMarshalled, &smk)
 	var secretKey userlib.PKEDecKey
 	json.Unmarshal(userdata.UserPrK1, &secretKey)
-	smk, _ = userlib.PKEDec(secretKey, smk)
+	smk, err = userlib.PKEDec(secretKey, smk)
+	if err != nil {
+		return resultFile, err
+	}
 
 	// RETRIEVING THE FILE STRUCT
-	fileContainerMarshalled, _ := userlib.DatastoreGet(r2)
+	fileContainerMarshalled, found := userlib.DatastoreGet(r2)
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 	var fileContainer FileContainer // COMES WITH AN EMPTY FILE
 	json.Unmarshal(fileContainerMarshalled, &fileContainer)
 	fileStructMarshalled := fileContainer.FileMarshalled
@@ -1130,10 +1198,16 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	json.Unmarshal(file, &fileFinal) /// FILE FINAL IS EMPTY
 
 	var VK userlib.DSVerifyKey
-	VK, _ = userlib.KeystoreGet(fileFinal.Owner + "3")
+	VK, found = userlib.KeystoreGet(fileFinal.Owner + "3")
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 
 	var VKEditor userlib.DSVerifyKey
-	VKEditor, _ = userlib.KeystoreGet(fileContainer.LastEditor + "3")
+	VKEditor, found = userlib.KeystoreGet(fileContainer.LastEditor + "3")
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 
 	///////////////////    SIGNATURE
 	if userlib.DSVerify(VK, []byte(r2.String()), fileContainer.Signature) != nil {
@@ -1154,7 +1228,10 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	var pair Pair
 	pair.FileUUIDp = invite.FileUUID
 	pair.SymKeyUUIDp = invite.SymKeyUUID
-	MarshalledPair, _ := json.Marshal(pair)
+	MarshalledPair, err := json.Marshal(pair)
+	if err != nil {
+		return resultFile, err
+	}
 	if userlib.DSVerify(VK, MarshalledPair, invite.InvSign) != nil {
 		return resultFile, err
 	}
@@ -1167,14 +1244,20 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	// newRevokedFile.Owner = fileFinal.Owner
 
 	// Load the old content
-	contentSoFar, _ := userdata.LoadFile(filename)
+	contentSoFar, err := userdata.LoadFile(filename)
+	if err != nil {
+		return resultFile, err
+	}
 	userdata.StoreFile(filename, contentSoFar)
 
 	// Saving pointers from the acquired file
 	contentPntr := fileFinal.ContentPntr
 	//appendPntr := fileFinal.AppendPntr
 
-	initialContainerMarshalled, _ := userlib.DatastoreGet(contentPntr)
+	initialContainerMarshalled, found := userlib.DatastoreGet(contentPntr)
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 	var initialContainer NodeContainer
 	json.Unmarshal(initialContainerMarshalled, &initialContainer)
 
@@ -1187,10 +1270,9 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	userlib.DebugMsg(string(initialContent))
 
 	///////////
-	newInviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
-
-	if err != nil {
-		return resultFile, err
+	newInviteMarshalled, found := userlib.DatastoreGet(uuid_invite)
+	if found == false {
+		return resultFile, errors.New("Something happened")
 	}
 
 	var newInvite Invitation
@@ -1200,16 +1282,24 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	r2New := invite.FileUUID //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	newSmkMarshalled, _ := userlib.DatastoreGet(r1)
+	newSmkMarshalled, found := userlib.DatastoreGet(r1)
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 
 	// Retrieving SmK and performing Assymetric Decryption
 	var newSmk []byte
 	json.Unmarshal(newSmkMarshalled, &newSmk)
 	json.Unmarshal(userdata.UserPrK1, &secretKey)
-	newSmk, _ = userlib.PKEDec(secretKey, newSmk)
-
+	newSmk, err = userlib.PKEDec(secretKey, newSmk)
+	if err != nil {
+		return resultFile, err
+	}
 	// RETRIEVING THE FILE STRUCT
-	newfileContainerMarshalled, _ := userlib.DatastoreGet(r2New)
+	newfileContainerMarshalled, found := userlib.DatastoreGet(r2New)
+	if found == false {
+		return resultFile, errors.New("Something happened")
+	}
 	var newfileContainer FileContainer // COMES WITH AN EMPTY FILE
 	json.Unmarshal(newfileContainerMarshalled, &newfileContainer)
 	newfileStructMarshalled := newfileContainer.FileMarshalled
@@ -1237,22 +1327,40 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	var sk userlib.PKEDecKey
 	json.Unmarshal(marshalledSK, &sk)
 
-	currentFile, _ := userdata.GetFile(filename)
+	currentFile, err := userdata.GetFile(filename)
+	if err != nil {
+		return err
+	}
 
 	// Get a list of all users who have access through obtaining the root
-	rootNodeMarshalled, _ := userlib.DatastoreGet(currentFile.Root)
+	rootNodeMarshalled, found := userlib.DatastoreGet(currentFile.Root)
+	if found == false {
+		return errors.New("Something happened")
+	}
 	var rootNode FileShareNode
 	json.Unmarshal(rootNodeMarshalled, &rootNode)
-	allUsers, _ := GetAllDescendants(rootNode) // GETS BOB BUN NOT CHARLES
+	allUsers, err := GetAllDescendants(rootNode) // GETS BOB BUN NOT CHARLES
+	if err != nil {
+		return err
+	}
 
 	// Get a list of users that will be revoked siiu
-	revokedUserNode, _ := findNodeByUsername(rootNode, recipientUsername)
-	revokedUsers, _ := GetAllDescendants(revokedUserNode)
+	revokedUserNode, found := findNodeByUsername(rootNode, recipientUsername)
+	if found == false {
+		return errors.New("Something happened")
+	}
+	revokedUsers, err := GetAllDescendants(revokedUserNode)
+	if err != nil {
+		return err
+	}
 
 	revokedUsers = append(revokedUsers, revokedUserNode)
 
 	// Generate a new version of the file using helper function
-	newFile, _ := userdata.LoadFileForRevocation(filename)
+	newFile, err := userdata.LoadFileForRevocation(filename)
+	if err != nil {
+		return err
+	}
 
 	// GET ALL DESCENDANTS DOESNT WORK PROPERLY
 
@@ -1264,26 +1372,44 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 
 			usernameAccess := user.Username
 			usernameHash := userlib.Hash([]byte(usernameAccess))
-			filenameAccess, _ := userlib.PKEDec(sk, user.Filename)
+			filenameAccess, err := userlib.PKEDec(sk, user.Filename)
+			if err != nil {
+				return err
+			}
 
 			// Create a new invitation at invPntr for new file
-			invPntr, _ := userdata.CreateInvitation(filename, usernameAccess)
-			newInvitationMarshalled, _ := userlib.DatastoreGet(invPntr)
+			invPntr, err := userdata.CreateInvitation(filename, usernameAccess)
+			if err != nil {
+				return err
+			}
+			newInvitationMarshalled, found := userlib.DatastoreGet(invPntr)
+			if found == false {
+				return errors.New("Something happened")
+			}
 			var newInvitation Invitation
 			json.Unmarshal(newInvitationMarshalled, &newInvitation)
 
 			// Go to recipient user's deterministic UUID and replace the invitation
 			FilenameUser := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash)))
-			uuid_invite, _ := uuid.FromBytes(FilenameUser[:16])
+			uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
+			if err != nil {
+				return err
+			}
 			userlib.DatastoreSet(uuid_invite, newInvitationMarshalled)
 
 		} else {
 			//RemoveRevokedUserUUID(rootNode, revokedUserNode.Location)
 			usernameAccess := user.Username
 			usernameHash := userlib.Hash([]byte(usernameAccess))
-			filenameAccess, _ := userlib.PKEDec(sk, user.Filename)
+			filenameAccess, err := userlib.PKEDec(sk, user.Filename)
+			if err != nil {
+				return err
+			}
 			revokedUserFile := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash)))
-			uuid_revoked, _ := uuid.FromBytes(revokedUserFile[:16])
+			uuid_revoked, err := uuid.FromBytes(revokedUserFile[:16])
+			if err != nil {
+				return err
+			}
 
 			garbage := []byte("Total garbage here lol")
 			userlib.DatastoreSet(uuid_revoked, garbage)
@@ -1320,14 +1446,20 @@ func elementInSlice(a FileShareNode, list []FileShareNode) bool {
 func (userdata *User) GetFile(filename string) (file File, err error) {
 	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
+	var F File
+	if err != nil {
+		return F, err
+	}
 
 	// RETRIEVING THE INVITATION
 	// Gets marshalled invite struct
-	inviteMarshalled, _ := userlib.DatastoreGet(uuid_invite)
+	inviteMarshalled, found := userlib.DatastoreGet(uuid_invite)
+	if found == false {
+		return F, errors.New("Something happened")
+	}
 
-	var fakeFile File
 	if err != nil {
-		return fakeFile, err
+		return F, err
 	}
 
 	var invite Invitation
@@ -1337,17 +1469,26 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 	r2 := invite.FileUUID   //UUID of file struct
 
 	// RETRIEVING THE SYMMETRIC KEY
-	smkMarshalled, _ := userlib.DatastoreGet(r1)
+	smkMarshalled, found := userlib.DatastoreGet(r1)
+	if found == false {
+		return F, errors.New("Something happened")
+	}
 
 	// Retrieving SmK and performing Assymetric Decryption
 	var smk []byte
 	json.Unmarshal(smkMarshalled, &smk)
 	var secretKey userlib.PKEDecKey
 	json.Unmarshal(userdata.UserPrK1, &secretKey)
-	smk, _ = userlib.PKEDec(secretKey, smk)
+	smk, err = userlib.PKEDec(secretKey, smk)
+	if err != nil {
+		return F, err
+	}
 
 	// RETRIEVING THE FILE STRUCT
-	fileContainerMarshalled, _ := userlib.DatastoreGet(r2)
+	fileContainerMarshalled, found := userlib.DatastoreGet(r2)
+	if found == false {
+		return F, errors.New("Something happened")
+	}
 	var fileContainer FileContainer // COMES WITH AN EMPTY FILE
 	json.Unmarshal(fileContainerMarshalled, &fileContainer)
 	fileStructMarshalled := fileContainer.FileMarshalled
