@@ -308,6 +308,7 @@ type Invitation struct {
 	SymKeyUUID userlib.UUID
 	FileUUID   userlib.UUID
 	InvSign    []byte
+	Location   userlib.UUID
 }
 
 type ContentNode struct {
@@ -320,6 +321,7 @@ type NodeContainer struct {
 	NodeMarshalled  []byte
 	NodeSign        []byte
 	CreatorUsername string
+	Location 		userlib.UUID
 }
 
 type Pair struct {
@@ -358,6 +360,7 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	invite.FileUUID = uuid.New()
 	pair.FileUUIDp = invite.FileUUID
 	pair.SymKeyUUIDp = invite.SymKeyUUID
+	invite.Location = uuid_invite
 
 	MarshalledPair, er := json.Marshal(pair)
 	if er != nil {
@@ -400,6 +403,15 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	}
 	FileRootNode.Location = uuid.New()
 	FileRootNode.ChildrenUUIDs = make([]userlib.UUID, 0)
+
+
+	signatureBytes := []byte(FileRootNode.Location.String() + FileRootNode.Username + filename)
+	FileRootNode.Signature, err = userlib.DSSign(SK, signatureBytes)
+	if err != nil {
+		return err
+	}
+
+
 	FileRootNodeMarshalled, er := json.Marshal(FileRootNode)
 	if er != nil {
 		return er
@@ -452,6 +464,9 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 		return er
 	}
 	NodeCon.CreatorUsername = userdata.Username
+	NodeCon.Location = file.ContentPntr
+
+
 	nodeConMarshalled, er := json.Marshal(NodeCon)
 	if er != nil {
 		return er
@@ -492,6 +507,10 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
+
+	if uuid_invite.String() != invite.Location.String() {
+		return errors.New("Invite Location changed")
+	}
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
@@ -603,6 +622,7 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 		return er
 	}
 	NodeCon.CreatorUsername = userdata.Username
+	NodeCon.Location = appendPntr
 	nodeConMarshalled, er := json.Marshal(NodeCon)
 	if er != nil {
 		return er
@@ -661,8 +681,11 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	}
 
 	var invite Invitation
-
 	json.Unmarshal(inviteMarshalled, &invite)
+
+	if uuid_invite.String() != invite.Location.String() {
+		return nil, errors.New("Invitation location changed")
+	}
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
@@ -694,7 +717,10 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	}
 	var fileContainer FileContainer // COMES WITH AN EMPTY FILE
 	json.Unmarshal(fileContainerMarshalled, &fileContainer)
+
 	fileStructMarshalled := fileContainer.FileMarshalled
+
+	
 
 	// Retrieving the file struct and performing Symmetric Decryption
 	var fileStruct []byte
@@ -762,6 +788,10 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	var initialContainer NodeContainer
 	json.Unmarshal(initialContainerMarshalled, &initialContainer)
 
+	if initialContainer.Location.String() != contentPntr.String() {
+		return nil, errors.New("Initial node tampered with")
+	}
+
 	var initialReadNode ContentNode
 	var initialContent []byte
 	//var secondNodeUUID userlib.UUID
@@ -789,6 +819,10 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 
 		var sliceContainer NodeContainer
 		json.Unmarshal(sliceContainerMarshalled, &sliceContainer)
+
+		if sliceContainer.Location.String() != current.String() {
+			return nil, errors.New("Node tampered with")
+		}
 
 		var VKcontentCreator userlib.DSVerifyKey
 		VKcontentCreator, found = userlib.KeystoreGet(sliceContainer.CreatorUsername + "3")
@@ -841,6 +875,10 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
+
+	if uuid_invite.String() != invite.Location.String() {
+		return uuid.New(), errors.New("Invite Location tampered with")
+	}
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
@@ -895,6 +933,8 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 	// Generating random UUIDs
 	inviteForTarget.SymKeyUUID = uuid.New()
 	inviteForTarget.FileUUID = r2
+
+	inviteForTarget.Location = invitationPtr
 
 	// Creating Invitation signature
 	var SK userlib.DSSignKey
@@ -955,6 +995,10 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
+
+	if invitationPtr.String() != invite.Location.String() {
+		return errors.New("Location of invite changed")
+	}
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
@@ -1037,6 +1081,8 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 		return err
 	}
 	invite.InvSign, err = userlib.DSSign(SK, MarshalledDestinationPair)
+	invite.Location = uuid_invite
+
 	if err != nil {
 		return err
 	}
@@ -1062,6 +1108,13 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	if err != nil {
 		return err
 	}
+
+	signatureBytes := []byte(FileShNode.Location.String() + FileShNode.Username)
+	FileShNode.Signature, err = userlib.DSSign(SK, signatureBytes)
+	if err != nil {
+		return err
+	}
+
 	userlib.DatastoreSet(FileShNode.Location, FileShNodeMarshalled)
 
 	var rootNodeMarshalled, found4 = userlib.DatastoreGet(fileFinal.Root)
@@ -1082,6 +1135,7 @@ type FileShareNode struct {
 	Filename      []byte
 	Location      userlib.UUID
 	ChildrenUUIDs []userlib.UUID
+	Signature	  []byte
 }
 
 func findNodeByUsername(node FileShareNode, username string) (FileShareNode, bool) {
@@ -1113,12 +1167,26 @@ func findNodeByUsername(node FileShareNode, username string) (FileShareNode, boo
 
 func (root FileShareNode) AddChildToParent(parentUsername string, child FileShareNode) (userlib.UUID, error) {
 	parentNode, found := findNodeByUsername(root, parentUsername)
+
 	if !found {
 		return uuid.New(), errors.New("KayStore get for VKmine failed")
 	}
 
-	childUUID := child.Location
+	///////////////////////
 
+	verificationMarshalled, _ := userlib.DatastoreGet(parentNode.Location)
+	parentNodeMarshalled, errorr := json.Marshal(parentNode)
+	if errorr != nil {
+		return uuid.New(), errorr
+	}
+
+	if string(parentNodeMarshalled) != string(verificationMarshalled) {
+		return uuid.New(), errors.New("File Share Node deleted from location")
+	}
+
+	///////////////////////
+
+	childUUID := child.Location
 	parentNode.ChildrenUUIDs = append(parentNode.ChildrenUUIDs, childUUID)
 
 	parentNodeMarshal, err := json.Marshal(parentNode)
@@ -1176,6 +1244,10 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 
 	var invite Invitation
 	json.Unmarshal(inviteMarshalled, &invite)
+
+	if uuid_invite.String() != invite.Location.String() {
+		return resultFile, errors.New("Something happened")
+	}
 
 	r1 := invite.SymKeyUUID //UUID of symmetric key
 	r2 := invite.FileUUID   //UUID of file struct
@@ -1276,6 +1348,10 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	var initialContainer NodeContainer
 	json.Unmarshal(initialContainerMarshalled, &initialContainer)
 
+	if initialContainer.Location.String() != contentPntr.String() {
+		return fileFinal, errors.New("Content node tampered with")
+	}
+
 	var initialReadNode ContentNode
 	var initialContent []byte
 	json.Unmarshal(initialContainer.NodeMarshalled, &initialReadNode)
@@ -1295,6 +1371,7 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 
 	//r1New := invite.SymKeyUUID //UUID of symmetric key
 	r2New := invite.FileUUID //UUID of file struct
+
 
 	// RETRIEVING THE SYMMETRIC KEY
 	newSmkMarshalled, found := userlib.DatastoreGet(r1)
@@ -1354,6 +1431,26 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	}
 	var rootNode FileShareNode
 	json.Unmarshal(rootNodeMarshalled, &rootNode)
+
+	////////////
+	verificationMarshalled, found := userlib.DatastoreGet(rootNode.Location)
+
+	if !found {
+		return errors.New("File Share Node deleted from location")
+	}
+
+	parentNodeMarshalled, errorr := json.Marshal(rootNode)
+	if errorr != nil {
+		return errorr
+	}
+
+	if string(parentNodeMarshalled) != string(verificationMarshalled) {
+		return errors.New("File Share Node deleted from location")
+	}
+	///////////
+
+
+
 	allUsers, err := GetAllDescendants(rootNode) // GETS BOB BUN NOT CHARLES
 	if err != nil {
 		return err
@@ -1364,6 +1461,25 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	if found == false {
 		return errors.New("Something happened")
 	}
+
+	//////////
+	verificationMarshalled, found1 := userlib.DatastoreGet(revokedUserNode.Location)
+
+	if !found1 {
+		return errors.New("File Share Node deleted from location")
+	}
+	
+	parentNodeMarshalled, errorrr := json.Marshal(revokedUserNode)
+	if errorr != nil {
+		return errorrr
+	}
+
+	if string(parentNodeMarshalled) != string(verificationMarshalled) {
+		return errors.New("File Share Node deleted from location")
+	}
+	////////////////
+
+
 	revokedUsers, err := GetAllDescendants(revokedUserNode)
 	if err != nil {
 		return err
@@ -1382,6 +1498,23 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	for userIndex := range allUsers {
 
 		user := allUsers[userIndex]
+
+		////////////
+		verificationMarshalled, found1 := userlib.DatastoreGet(user.Location)
+
+		if !found1 {
+			return errors.New("File Share Node deleted from location")
+		}
+		
+		parentNodeMarshalled, errorrr := json.Marshal(user)
+		if errorr != nil {
+			return errorrr
+		}
+	
+		if string(parentNodeMarshalled) != string(verificationMarshalled) {
+			return errors.New("File Share Node deleted from location")
+		}
+		////////////
 
 		if !elementInSlice(user, revokedUsers) {
 
@@ -1519,8 +1652,7 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 }
 
 // TO DO:
-// ERRORS: Handle all errors possible in each of the functions
-// USER STRUCT: Signature/HMAC/Encrypt contents of userStruct
+
 // ALL SIGNATURES: include UUID in creation and checks
-// FileShareNode, ContentNode and Invitation signatures
-// Empty Filenames
+// ContentNode
+
