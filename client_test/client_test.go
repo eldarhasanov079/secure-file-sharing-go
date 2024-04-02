@@ -165,6 +165,12 @@ var _ = Describe("Client Tests", func() {
 			aliceLaptop, err = client.GetUser("alice", defaultPassword)
 			Expect(err).To(BeNil())
 
+			_, err = client.GetUser("alice", wrongPassword)
+			Expect(err).ToNot(BeNil())
+
+			_, err := client.GetUser("wjndbkhjiuhkjb", defaultPassword)
+			Expect(err).ToNot(BeNil())
+
 			userlib.DebugMsg("aliceDesktop storing file %s with content: %s", aliceFile, contentOne)
 			err = aliceDesktop.StoreFile(aliceFile, []byte(contentOne))
 			Expect(err).To(BeNil())
@@ -185,6 +191,10 @@ var _ = Describe("Client Tests", func() {
 			err = aliceDesktop.AppendToFile(aliceFile, []byte(contentThree))
 			Expect(err).To(BeNil())
 
+
+			err = aliceDesktop.AppendToFile(wrongPassword, []byte(contentThree))
+			Expect(err).ToNot(BeNil())
+
 			userlib.DebugMsg("Checking that aliceDesktop sees expected file data.")
 			data, err := aliceDesktop.LoadFile(aliceFile)
 			Expect(err).To(BeNil())
@@ -194,6 +204,10 @@ var _ = Describe("Client Tests", func() {
 			data, err = aliceLaptop.LoadFile(aliceFile)
 			Expect(err).To(BeNil())
 			Expect(data).To(Equal([]byte(contentOne + contentTwo + contentThree)))
+
+
+			data, err = aliceLaptop.LoadFile(wrongPassword)
+			Expect(err).ToNot(BeNil())
 
 			userlib.DebugMsg("Checking that Bob sees expected file data.")
 			data, err = bob.LoadFile(bobFile)
@@ -292,9 +306,86 @@ var _ = Describe("Client Tests", func() {
 			Expect(err).To(BeNil())
 		})
 
+		Specify("BANDWIDTH", func() {
+
+			userlib.DebugMsg("Initializing user Alice.")
+			alice, err = client.InitUser("alice", defaultPassword)
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Storing file data: %s", contentOne)
+			err = alice.StoreFile(aliceFile, []byte(contentOne))
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Storing file data with the same content again: %s", contentOne)
+			err = alice.StoreFile(aliceFile, []byte(contentOne+contentOne)) // rewrites previous StoreFile
+			Expect(err).To(BeNil())
+
+			userlib.DatastoreResetBandwidth()
+			
+			userlib.DebugMsg("Appending file data: %s", contentTwo)
+			err = alice.AppendToFile(aliceFile, []byte(contentTwo))
+			Expect(err).To(BeNil())
+
+			b1 := userlib.DatastoreGetBandwidth()
+
+			userlib.DebugMsg("Bandwith: %s", b1)
+
+			userlib.DatastoreResetBandwidth()
+
+			userlib.DebugMsg("Appending file data: %s", contentThree)
+			err = alice.AppendToFile(aliceFile, []byte(contentThree))
+			Expect(err).To(BeNil())
+
+			b2 := userlib.DatastoreGetBandwidth()
+
+			userlib.DebugMsg("Bandwith: %s", b2)
+			var ok bool
+			if b2-b1 < 500{
+				ok = true
+			}
+			Expect(ok).To(BeTrue())
+			userlib.DebugMsg("Appending file data: %s", contentThree)
+
+		})
+
 		Specify("Initializing user with an invalid password", func() {
 			_, err := client.InitUser("validUsername", "") // Empty password does work????
 			Expect(err).To(BeNil())
+		})
+
+		Specify("Revoking before Accepting", func() {
+			userlib.DebugMsg("Initializing users Alice, Bob, and Charlie.")
+			alice, err = client.InitUser("alice", defaultPassword)
+			Expect(err).To(BeNil())
+
+			bob, err = client.InitUser("bob", defaultPassword)
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Alice storing file %s with content: %s", aliceFile, contentOne)
+			alice.StoreFile(aliceFile, []byte(contentOne))
+
+			userlib.DebugMsg("Alice creating invite for Bob for file %s, and Bob accepting invite under name %s.", aliceFile, bobFile)
+
+			invite, err := alice.CreateInvitation(aliceFile, "bob")
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Alice revoking Bob's access before he accepted it %s.", aliceFile)
+			err = alice.RevokeAccess(aliceFile, "bob") // We need to be able to revoke access before someone accepted it
+			Expect(err).ToNot(BeNil())
+
+			err = bob.AcceptInvitation("alice", invite, bobFile)
+			Expect(err).To(BeNil()) // He still was able to access the file
+
+			userlib.DebugMsg("Checking that Alice can still load the file.")
+			data, err := alice.LoadFile(aliceFile)
+			Expect(err).To(BeNil())
+			Expect(data).To(Equal([]byte(contentOne)))
+
+			userlib.DebugMsg("Checking that Bob can load the file.")
+			data, err = bob.LoadFile(bobFile) // He is still able to load the file
+			Expect(err).To(BeNil())
+			Expect(data).To(Equal([]byte(contentOne)))
+
 		})
 
 		Specify("Revoking before Accepting", func() {
