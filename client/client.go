@@ -143,6 +143,10 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 	userdata.Username = username
 	userdata.UsernameHash = userlib.Hash([]byte(username))
 
+	if username == "" {
+		return nil, errors.New("Empty username")
+	}
+
 	_, k1 := userlib.KeystoreGet(username + "1")
 	_, k2 := userlib.KeystoreGet(username + "2")
 	_, k3 := userlib.KeystoreGet(username + "3")
@@ -164,8 +168,8 @@ func InitUser(username string, password string) (userdataptr *User, err error) {
 		return nil, er
 	}
 
-	userdata.UserPWDhash = userlib.Argon2Key([]byte(password), []byte("odin"), leng)
-	SmK = userlib.Argon2Key([]byte(password), []byte("dva"), leng)
+	userdata.UserPWDhash = userlib.Argon2Key([]byte(password), []byte("Kazakhstan"), leng)
+	SmK = userlib.Argon2Key([]byte(password), []byte("Azerbaijan"), leng)
 	userlib.KeystoreSet(username+"1", PK1)
 	userlib.KeystoreSet(username+"2", PK2)
 	userlib.KeystoreSet(username+"3", VK)
@@ -263,7 +267,7 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 
 	json.Unmarshal(unmarshalledUser, &userdata)
 
-	pwd := userlib.Argon2Key([]byte(password), []byte("odin"), leng)
+	pwd := userlib.Argon2Key([]byte(password), []byte("Kazakhstan"), leng)
 	if string(userdata.UserPWDhash) != string(pwd) {
 		return nil, er2
 	}
@@ -274,7 +278,7 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 	if userlib.DSVerify(VK, signatureBytes, userdata.Signature) != nil {
 		return nil, errors.New("Users have been swaped")
 	}
-	SmK := userlib.Argon2Key([]byte(password), []byte("dva"), leng)
+	SmK := userlib.Argon2Key([]byte(password), []byte("Azerbaijan"), leng)
 
 	userdata.UserPrK1 = userlib.SymDec(SmK, userdata.UserPrK1)
 	userdata.UserPrK2 = userlib.SymDec(SmK, userdata.UserPrK2)
@@ -286,7 +290,6 @@ func GetUser(username string, password string) (userdataptr *User, err error) {
 type File struct {
 	Owner       string
 	Sig         []byte
-	Filehash    []byte
 	ListOfUsers userlib.UUID
 	ContentPntr userlib.UUID //start of linked list
 	AppendPntr  userlib.UUID //end of linked list
@@ -344,7 +347,7 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	json.Unmarshal(userdata.UserSignKey, &SK)
 
 	// Define the UUID to place invitation to
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	if err != nil {
 		return err
@@ -380,7 +383,6 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	// Defining the File Struct Instance
 	file.AppendPntr = uuid.New()
 	file.ContentPntr = uuid.New()
-	file.Filehash = userlib.Hash([]byte(filename))
 	file.ListOfUsers = uuid.New()
 	file.Owner = userdata.Username
 	file.Sig, er = userlib.DSSign(SK, []byte(userdata.Username)) //SIGNATURE 2
@@ -474,7 +476,7 @@ func (userdata *User) AppendToFile(filename string, content []byte) error {
 	var er error
 	err_gen := errors.New("something happened")
 	// Define the UUID to get invitation from
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	if err != nil {
 		return err
@@ -644,7 +646,7 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	// Define the UUID to get invitation from
 	var er error
 	err_gen := errors.New("something happened")
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	if err != nil {
 		return nil, err
@@ -816,7 +818,15 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 	invitationPtr uuid.UUID, err error) {
 
 	// Define the UUID to get invitation from
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	_, k1 := userlib.KeystoreGet(recipientUsername + "1")
+	_, k2 := userlib.KeystoreGet(recipientUsername + "2")
+	_, k3 := userlib.KeystoreGet(recipientUsername + "3")
+
+	if k1 == false && k2 == false && k3 == false {
+		return uuid.New(), errors.New("No such user")
+	}
+
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	if err != nil {
 		return uuid_invite, errors.New("KayStore get for VKmine failed")
@@ -927,6 +937,11 @@ func (userdata *User) CreateInvitation(filename string, recipientUsername string
 
 func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid.UUID, filename string) error {
 
+	_, errrr := userdata.LoadFile(filename) // He is still able to load the file
+	if errrr == nil {
+		return errors.New("already accepted invite")
+	}
+
 	//FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
 	uuid_invite := invitationPtr
 	var err error
@@ -1005,7 +1020,7 @@ func (userdata *User) AcceptInvitation(senderUsername string, invitationPtr uuid
 	}
 	////////
 
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err = uuid.FromBytes(FilenameUser[:16])
 	if err != nil {
 		return err
@@ -1144,7 +1159,7 @@ func fetchDescendants(node FileShareNode, descendants []FileShareNode) ([]FileSh
 func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err error) {
 	///////////////////////////////////////////////////////
 	// Define the UUID to get invitation from
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	var resultFile File
 	if err != nil {
@@ -1390,7 +1405,7 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 			json.Unmarshal(newInvitationMarshalled, &newInvitation)
 
 			// Go to recipient user's deterministic UUID and replace the invitation
-			FilenameUser := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash)))
+			FilenameUser := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash) + string(usernameHash)))
 			uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 			if err != nil {
 				return err
@@ -1405,7 +1420,7 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 			if err != nil {
 				return err
 			}
-			revokedUserFile := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash)))
+			revokedUserFile := userlib.Hash([]byte(string(filenameAccess) + string(usernameHash) + string(usernameHash)))
 			uuid_revoked, err := uuid.FromBytes(revokedUserFile[:16])
 			if err != nil {
 				return err
@@ -1444,7 +1459,7 @@ func elementInSlice(a FileShareNode, list []FileShareNode) bool {
 }
 
 func (userdata *User) GetFile(filename string) (file File, err error) {
-	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash)))
+	FilenameUser := userlib.Hash([]byte(filename + string(userdata.UsernameHash) + string(userdata.UsernameHash)))
 	uuid_invite, err := uuid.FromBytes(FilenameUser[:16])
 	var F File
 	if err != nil {
@@ -1508,3 +1523,4 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 // USER STRUCT: Signature/HMAC/Encrypt contents of userStruct
 // ALL SIGNATURES: include UUID in creation and checks
 // FileShareNode, ContentNode and Invitation signatures
+// Empty Filenames
