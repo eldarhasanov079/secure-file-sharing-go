@@ -7,18 +7,19 @@ import (
 	// Some imports use an underscore to prevent the compiler from complaining
 	// about unused imports.
 	_ "encoding/hex"
+	"encoding/json"
 	_ "errors"
 	_ "strconv"
+	"strings"
 	_ "strings"
 	"testing"
-	"encoding/json"
 
 	// A "dot" import is used here so that the functions in the ginko and gomega
 	// modules can be used without an identifier. For example, Describe() and
 	// Expect() instead of ginko.Describe() and gomega.Expect().
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/google/uuid"
 
 	userlib "github.com/cs161-staff/project2-userlib"
 
@@ -183,6 +184,14 @@ var _ = Describe("Client Tests", func() {
 
 		
 		})
+
+		Specify("Initializing a user", func() {
+            longUsername := strings.Repeat("a", 1000) 
+            _, err := client.InitUser(longUsername, defaultPassword)
+            Expect(err).To(BeNil())
+        })
+
+		
 
 
 		Specify("Basic Test: Testing InitUser/GetUser on a single user.", func() {
@@ -927,6 +936,45 @@ var _ = Describe("Client Tests", func() {
 
 
 		})
+
+
+		Specify("Basic Test: Testing Revoke Functionality", func() {
+			userlib.DebugMsg("Initializing users Alice, Bob, and Charlie.")
+			alice, err = client.InitUser("alice", defaultPassword)
+			Expect(err).To(BeNil())
+
+			bob, err = client.InitUser("bob", defaultPassword)
+			Expect(err).To(BeNil())
+
+			charles, err = client.InitUser("charles", defaultPassword)
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Alice storing file %s with content: %s", aliceFile, contentOne)
+			alice.StoreFile(aliceFile, []byte(contentOne))
+
+			invite, err := alice.CreateInvitation(aliceFile, "bob")
+			Expect(err).To(BeNil())
+
+			err = bob.AcceptInvitation("alice", invite, bobFile)
+			Expect(err).To(BeNil())
+
+			err = alice.RevokeAccess(aliceFile, "alice")
+			Expect(err).ToNot(BeNil())
+
+			_, err = alice.LoadFile(aliceFile)
+			Expect(err).To(BeNil())
+
+
+			err = alice.RevokeAccess(aliceFile, "charles")
+			Expect(err).ToNot(BeNil())
+
+			err = alice.RevokeAccess(aliceFile, "noonelol")
+			Expect(err).ToNot(BeNil())
+
+
+
+		})
+
 
 	})
 })

@@ -321,7 +321,7 @@ type NodeContainer struct {
 	NodeMarshalled  []byte
 	NodeSign        []byte
 	CreatorUsername string
-	Location 		userlib.UUID
+	Location        userlib.UUID
 }
 
 type Pair struct {
@@ -404,13 +404,11 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	FileRootNode.Location = uuid.New()
 	FileRootNode.ChildrenUUIDs = make([]userlib.UUID, 0)
 
-
 	signatureBytes := []byte(FileRootNode.Location.String() + FileRootNode.Username + filename)
 	FileRootNode.Signature, err = userlib.DSSign(SK, signatureBytes)
 	if err != nil {
 		return err
 	}
-
 
 	FileRootNodeMarshalled, er := json.Marshal(FileRootNode)
 	if er != nil {
@@ -465,7 +463,6 @@ func (userdata *User) StoreFile(filename string, content []byte) (err error) {
 	}
 	NodeCon.CreatorUsername = userdata.Username
 	NodeCon.Location = file.ContentPntr
-
 
 	nodeConMarshalled, er := json.Marshal(NodeCon)
 	if er != nil {
@@ -719,8 +716,6 @@ func (userdata *User) LoadFile(filename string) (content []byte, err error) {
 	json.Unmarshal(fileContainerMarshalled, &fileContainer)
 
 	fileStructMarshalled := fileContainer.FileMarshalled
-
-	
 
 	// Retrieving the file struct and performing Symmetric Decryption
 	var fileStruct []byte
@@ -1135,7 +1130,7 @@ type FileShareNode struct {
 	Filename      []byte
 	Location      userlib.UUID
 	ChildrenUUIDs []userlib.UUID
-	Signature	  []byte
+	Signature     []byte
 }
 
 func findNodeByUsername(node FileShareNode, username string) (FileShareNode, bool) {
@@ -1372,7 +1367,6 @@ func (userdata *User) LoadFileForRevocation(filename string) (newFile File, err 
 	//r1New := invite.SymKeyUUID //UUID of symmetric key
 	r2New := invite.FileUUID //UUID of file struct
 
-
 	// RETRIEVING THE SYMMETRIC KEY
 	newSmkMarshalled, found := userlib.DatastoreGet(r1)
 	if found == false {
@@ -1415,6 +1409,9 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	// Create new invitations for all valid users
 	// Have valid users all accept invitations
 
+	if userdata.Username == recipientUsername {
+		return errors.New("Cannot revoke owner")
+	}
 	marshalledSK := userdata.UserPrK1
 	var sk userlib.PKEDecKey
 	json.Unmarshal(marshalledSK, &sk)
@@ -1449,8 +1446,6 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	}
 	///////////
 
-
-
 	allUsers, err := GetAllDescendants(rootNode) // GETS BOB BUN NOT CHARLES
 	if err != nil {
 		return err
@@ -1468,7 +1463,7 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 	if !found1 {
 		return errors.New("File Share Node deleted from location")
 	}
-	
+
 	parentNodeMarshalled, errorrr := json.Marshal(revokedUserNode)
 	if errorr != nil {
 		return errorrr
@@ -1478,7 +1473,6 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 		return errors.New("File Share Node deleted from location")
 	}
 	////////////////
-
 
 	revokedUsers, err := GetAllDescendants(revokedUserNode)
 	if err != nil {
@@ -1505,12 +1499,12 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 		if !found1 {
 			return errors.New("File Share Node deleted from location")
 		}
-		
+
 		parentNodeMarshalled, errorrr := json.Marshal(user)
 		if errorr != nil {
 			return errorrr
 		}
-	
+
 		if string(parentNodeMarshalled) != string(verificationMarshalled) {
 			return errors.New("File Share Node deleted from location")
 		}
@@ -1546,8 +1540,14 @@ func (userdata *User) RevokeAccess(filename string, recipientUsername string) er
 			userlib.DatastoreSet(uuid_invite, newInvitationMarshalled)
 
 		} else {
+
 			//RemoveRevokedUserUUID(rootNode, revokedUserNode.Location)
 			usernameAccess := user.Username
+
+			if usernameAccess == currentFile.Owner {
+				return errors.New("Cannot revoke owner")
+
+			}
 			usernameHash := userlib.Hash([]byte(usernameAccess))
 			filenameAccess, err := userlib.PKEDec(sk, user.Filename)
 			if err != nil {
@@ -1655,4 +1655,3 @@ func (userdata *User) GetFile(filename string) (file File, err error) {
 
 // ALL SIGNATURES: include UUID in creation and checks
 // ContentNode
-
