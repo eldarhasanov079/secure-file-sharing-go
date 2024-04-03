@@ -11,12 +11,14 @@ import (
 	_ "strconv"
 	_ "strings"
 	"testing"
+	"encoding/json"
 
 	// A "dot" import is used here so that the functions in the ginko and gomega
 	// modules can be used without an identifier. For example, Describe() and
 	// Expect() instead of ginko.Describe() and gomega.Expect().
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/google/uuid"
 
 	userlib "github.com/cs161-staff/project2-userlib"
 
@@ -112,6 +114,67 @@ var _ = Describe("Client Tests", func() {
 			Expect(err).ToNot(BeNil())
 
 		})
+
+
+
+		Specify("Basic Test: Testing InitUser/GetUser on a single user.", func() {
+			userlib.DebugMsg("Initializing user Alice.")
+			alice, err = client.InitUser("alice", defaultPassword)
+			Expect(err).To(BeNil())
+
+			hash := userlib.Hash([]byte("alice"))
+			user_uuid, err := uuid.FromBytes(hash[:16])
+			userlib.DatastoreDelete(user_uuid)
+
+			userlib.DebugMsg("Getting user Alice.")
+			aliceLaptop, err = client.GetUser("alice", defaultPassword)
+			Expect(err).ToNot(BeNil())
+
+			userlib.DebugMsg("Getting unexistant user.")
+			aliceDesktop, err = client.GetUser("bruh", defaultPassword) // can not get unexistant user
+			Expect(err).ToNot(BeNil())
+
+		})
+
+
+		Specify("Basic Test: Testing InitUser/GetUser on a single user.", func() {
+			userlib.DebugMsg("Initializing user Alice.")
+			alice, err = client.InitUser("alice", defaultPassword)
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Initializing user Alice.")
+			bob, err = client.InitUser("bob", defaultPassword)
+			Expect(err).To(BeNil())
+
+			hash := userlib.Hash([]byte("alice"))
+			alice_uuid, err := uuid.FromBytes(hash[:16])
+			Expect(err).To(BeNil())
+			marshalBob, err := json.Marshal(bob)
+			Expect(err).To(BeNil())
+			marshalAlice, err := json.Marshal(alice)
+			Expect(err).To(BeNil())
+
+			hashB := userlib.Hash([]byte("bob"))
+			bob_uuid, err := uuid.FromBytes(hashB[:16])
+			Expect(err).To(BeNil())
+
+			userlib.DatastoreSet(alice_uuid, marshalBob)
+			userlib.DatastoreSet(bob_uuid, marshalAlice)
+
+
+			userlib.DebugMsg("Getting user Alice.")
+			_, err = client.GetUser("alice", defaultPassword)
+			Expect(err).ToNot(BeNil())
+
+			userlib.DebugMsg("Getting user Bob.")
+			_, err = client.GetUser("bob", defaultPassword)
+			Expect(err).ToNot(BeNil())
+
+		})
+
+
+
+
 
 		Specify("Basic Test: Testing InitUser/GetUser on a single user.", func() {
 			userlib.DebugMsg("Initializing user Alice.")
@@ -775,6 +838,9 @@ var _ = Describe("Client Tests", func() {
 			userlib.DebugMsg("Alice creating invite for Bob for file %s, and Bob accepting invite under name %s.", aliceFile, bobFile)
 
 			invite, err := alice.CreateInvitation(aliceFile, "bob")
+			Expect(err).To(BeNil())
+
+			_, err = alice.CreateInvitation(aliceFile, "bob") // two invitations
 			Expect(err).To(BeNil())
 
 			invite1, err := alice.CreateInvitation(aliceFile, "charles")
