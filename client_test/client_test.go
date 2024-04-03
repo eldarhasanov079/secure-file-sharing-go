@@ -136,6 +136,54 @@ var _ = Describe("Client Tests", func() {
 
 		})
 
+		Specify("Basic Test: Testing InitUser/GetUser on a single user.", func() {
+
+			userlib.DatastoreClear()
+			userlib.DebugMsg("Initializing user Alice.")
+			alice, err = client.InitUser("alice", defaultPassword)
+			Expect(err).To(BeNil())
+
+			err = alice.AppendToFile("file", []byte(contentOne))
+			Expect(err).ToNot(BeNil())
+
+			_, err = alice.LoadFile("nonexistent")
+			Expect(err).ToNot(BeNil())
+
+			userlib.DebugMsg("Initializing user Alice.")
+			bob, err = client.InitUser("bob", defaultPassword)
+			Expect(err).To(BeNil())
+
+			userlib.DebugMsg("Initializing user Alice.")
+			charles, err = client.InitUser("charles", defaultPassword)
+			Expect(err).To(BeNil())
+
+			err = alice.StoreFile(aliceFile, []byte(contentOne))
+			Expect(err).To(BeNil())
+
+			inv, err := alice.CreateInvitation(aliceFile, "bob")
+			Expect(err).To(BeNil())
+
+			_, err = bob.LoadFile(aliceFile)
+			Expect(err).ToNot(BeNil())
+
+			inv2, err := bob.CreateInvitation(aliceFile, "charles")
+			Expect(err).ToNot(BeNil())
+
+			err = charles.AcceptInvitation("bob", inv2, charlesFile)
+			
+			err = bob.AcceptInvitation("alice", inv, bobFile)
+
+			_, err = bob.LoadFile(bobFile)
+			Expect(err).To(BeNil())
+
+
+
+
+
+
+		
+		})
+
 
 		Specify("Basic Test: Testing InitUser/GetUser on a single user.", func() {
 			userlib.DebugMsg("Initializing user Alice.")
