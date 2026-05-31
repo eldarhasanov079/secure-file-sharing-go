@@ -1,29 +1,34 @@
-# Project 2 Starter Code
+# Secure File Sharing in Go
 
-This repository contains the starter code for Project 2!
+An end-to-end encrypted file storage and sharing system implemented in Go.
+The project focuses on confidentiality and integrity in an untrusted datastore model,
+including multi-user sharing and access revocation.
 
-For comprehensive documentation, see the Project 2 Spec (https://cs161.org/proj2/).
+## Features
 
-Write your implementation in `client/client.go` and your integration tests in `client_test/client_test.go`. Optionally, you can also use `client/client_unittest.go` to write unit tests (e.g: to test your helper functions).
+- user registration and authentication
+- encrypted file storage and append
+- secure invitation-based sharing
+- delegated re-sharing
+- access revocation with consistency guarantees
+- tamper-resistance checks across stored metadata and content
 
-To test your implementation, run `go test -v` inside of the `client_test` directory. This will run all tests in both `client/client_unittest.go` and `client_test/client_test.go`.
+## Project Structure
 
-## Project Members
+- `client/client.go` - core implementation
+- `client/client_unittest.go` - unit tests for helper/internal behavior
+- `client_test/client_test.go` - integration and adversarial tests
 
-Fill in this section with the student IDs of all the members in your project group.
+## Running Tests
 
-Partner 1 Name:Eldar Hasanov
+Run all tests from the repository root:
 
-Partner 1 SID:3036729596
+```bash
+go test ./...
+```
 
-Partner 1 Email:eldarh079@berkeley.edu
+Or run only the integration suite:
 
-Partner 2 Name (if applicable):Sanzhar Abatov
-
-Partner 2 SID (if applicable):3035661901
-
-Partner 2 Email (if applicable):abatov.kazakhstan@berkeley.edu
-
-Also add a link to this repo below (should start with https://github.com/cs161-students/).
-
-Link to this Github repo:https://github.com/cs161-students/sp24-proj2-realmadrid-barcelona/edit/main/README.md
+```bash
+go test -v ./client_test
+```

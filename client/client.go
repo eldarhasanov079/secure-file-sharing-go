@@ -1,15 +1,13 @@
 package client
 
-// CS 161 Project 2
-// hello
-// Only the following imports are allowed! ANY additional imports
-// may break the autograder!
+// Secure file sharing client implementation.
+// Keep the import list intentionally minimal and explicit.
 // - bytes
 // - encoding/hex
 // - encoding/json
 // - errors
 // - fmt
-// - github.com/cs161-staff/project2-userlib
+// - project crypto/storage helper library
 // - github.com/google/uuid
 // - strconv
 // - strings
@@ -64,7 +62,7 @@ func someUsefulThings() {
 		professor []byte
 	}
 
-	course := Course{"CS 161", []byte("Nicholas Weaver")}
+	course := Course{"Secure Systems", []byte("Example Instructor")}
 	courseBytes, err := json.Marshal(course)
 	if err != nil {
 		panic(err)

@@ -1,7 +1,6 @@
 package client_test
 
-// You MUST NOT change these default imports.  ANY additional imports may
-// break the autograder and everyone will be sad.
+// Keep imports stable to avoid unnecessary test-suite churn.
 
 import (
 	// Some imports use an underscore to prevent the compiler from complaining
@@ -23,7 +22,7 @@ import (
 
 	userlib "github.com/cs161-staff/project2-userlib"
 
-	"github.com/cs161-staff/project2-starter-code/client"
+	"github.com/eldarhasanov079/secure-file-sharing-go/client"
 )
 
 func TestSetupAndExecution(t *testing.T) {

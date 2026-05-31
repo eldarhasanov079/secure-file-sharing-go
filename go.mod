@@ -1,4 +1,4 @@
-module github.com/cs161-staff/project2-starter-code
+module github.com/eldarhasanov079/secure-file-sharing-go
 
 go 1.20
 
